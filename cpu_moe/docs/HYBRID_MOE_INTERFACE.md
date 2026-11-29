@@ -15,5 +15,5 @@ ordinary vLLM-Ascend paging.
 
 The framework owns planning and expert movement. The CPU kernel returns
 route-weighted, token-major output. See the
-[matching framework implementation](https://github.com/yxk-fdu/vllm-ascend/blob/171a5c208661e87a344a9b4abf7a4090dfeedc33/vllm_ascend/expert_offload/hybrid_executor.py)
-and [configuration and execution details](https://github.com/yxk-fdu/vllm-ascend/blob/171a5c208661e87a344a9b4abf7a4090dfeedc33/docs/host_hybrid_cpu_lrc_dma.md).
+[matching framework implementation](https://github.com/yxk-fdu/vllm-ascend/blob/8f9e0203004a79a1fff43ccdde590645260f0814/vllm_ascend/expert_offload/hybrid_executor.py)
+and [configuration and execution details](https://github.com/yxk-fdu/vllm-ascend/blob/8f9e0203004a79a1fff43ccdde590645260f0814/docs/host_hybrid_cpu_lrc_dma.md).

@@ -4,7 +4,7 @@
 
 本目录保存 CPU MoE 后端及配套源码。与 [vllm-ascend 的 CPU分支](https://github.com/yxk-fdu/vllm-ascend/tree/moe_cpu_compute_v1-on-0928) 配套：Ascend 侧负责专家分工、信号、搬运和同步；这里的 kt-kernel / CPUInfer 负责实际 CPU 专家计算。
 
-本版配套的 vLLM-Ascend 提交为 [`171a5c2`](https://github.com/yxk-fdu/vllm-ascend/commit/171a5c208661e87a344a9b4abf7a4090dfeedc33)，开启 CPU MoE 后，eager 和图回放共用 C++ planner，按本轮路由自动分配专家搬运和 CPU 计算。
+本版配套的 vLLM-Ascend 提交为 [`8f9e020`](https://github.com/yxk-fdu/vllm-ascend/commit/8f9e0203004a79a1fff43ccdde590645260f0814)，开启 CPU MoE 后，eager 和图回放共用 C++ planner，按本轮路由自动分配专家搬运和 CPU 计算。
 
 | 路径 | 职责 |
 | --- | --- |
