@@ -39,10 +39,6 @@ class KExpertsCPUBuffer:
             torch.zeros((batch_size, num_experts_per_tok), device="cpu", dtype=torch.long, pin_memory=pin_memory)
             for _ in range(cls.buffer_depth)
         ]
-        deferred_experts_ids_cpu = [
-            torch.full((batch_size, num_experts_per_tok), -1, device="cpu", dtype=torch.long, pin_memory=pin_memory)
-            for _ in range(cls.buffer_depth)
-        ]
         weights_cpu = [
             torch.zeros((batch_size, num_experts_per_tok), device="cpu", dtype=torch.float32, pin_memory=pin_memory)
             for _ in range(cls.buffer_depth)
@@ -55,19 +51,15 @@ class KExpertsCPUBuffer:
             torch.full((1,), batch_size, device="cpu", dtype=torch.int32, pin_memory=pin_memory)
             for _ in range(cls.buffer_depth)
         ]
-        output_gpu = [
-            torch.zeros((batch_size, hidden_size), device=hidden_states.device, dtype=hidden_states.dtype)
-            for _ in range(cls.buffer_depth)
-        ]
-
+        # Keep the tuple layout used by graph registration across framework versions.
         cur_buffer = (
             input_tensor_cpu,
             immediate_experts_ids_cpu,
-            deferred_experts_ids_cpu,
+            None,
             weights_cpu,
             output_cpu,
             bsz_tensor_cpu,
-            output_gpu,
+            None,
         )
         if batch_size in cls.capture_bs:
             cls.capture_buffers[batch_size] = cur_buffer

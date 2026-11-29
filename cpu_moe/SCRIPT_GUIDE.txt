@@ -10,7 +10,6 @@ CPU MoE 脚本入口
   tools/benchmark/moe_stats.py            只读指标快照/报表
   tools/benchmark/moe_stats_README.md     指标工具说明（在该目录运行例子）
   tools/benchmark/collect_ablation_stats.py 读取消融结果
-  tools/benchmark/bench_cache_policies.py LRC/LRU小型验证与微基准
   tools/profiling/merge_cpu_compute_trace.py 合成同次Ascend trace和CPU日志
   docs/HYBRID_MOE_INTERFACE.md            CPU/NPU混合接口说明
 

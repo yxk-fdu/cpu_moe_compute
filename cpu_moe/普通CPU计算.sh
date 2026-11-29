@@ -38,9 +38,7 @@ fi
 KT_BUILD=${KT_BUILD:?Set KT_BUILD to the built shared NZ package directory}
 
 
-export KT_MOE_COMPLETION_RT_PRIORITY=0
-export KT_MOE_COMPLETION_SPIN_US=3000
-unset KT_MOE_RT_PRIORITY  # Continuous FIFO triggered RT throttling; pending refinement.
+unset KT_MOE_RT_PRIORITY # Continuous FIFO triggered RT throttling; pending refinement.
 
 if [ "${CPU_MOE_PHASE_TRACE:-1}" = "1" ]; then
     export KT_MOE_CPU_TRACE="$PROF_RAW_DIR/cpu_compute_%p.jsonl"
@@ -49,13 +47,11 @@ else
 fi
 unset KT_MOE_LIFECYCLE_TRACE
 unset KT_MOE_LIFECYCLE_WORKERS
-unset KT_MOE_PHASE_TIMING
 unset CPU_MOE_CLOCK_CALIBRATION
 export CPU_MOE_CLOCK_ANCHORS=1
-unset CPU_MOE_ASYNC_RESULT CPU_MOE_ASYNC_VALIDATE_OUTPUTS
 
 unset KT_MOE_TASK_TRACE KT_MOE_PAGE_TRACE
-unset VLLM_ASCEND_CPU_MOE_TRACE VLLM_ASCEND_PROFILE_DIAG_LOG
+unset VLLM_ASCEND_PROFILE_DIAG_LOG
 
 export PYTHONPATH="$KT_BUILD:$ASCEND_REPO/csrc/lrc_policy:$ASCEND_REPO:${PYTHONPATH:-}"
 
@@ -75,6 +71,8 @@ export VLLM_USE_V2_MODEL_RUNNER=0
 export ASCEND_CUSTOM_OPP_PATH=$ASCEND_REPO/vllm_ascend/_cann_ops_custom/vendors/custom_transformer:${ASCEND_CUSTOM_OPP_PATH:-}
 
 export LD_LIBRARY_PATH=$ASCEND_REPO/vllm_ascend/_cann_ops_custom/vendors/custom_transformer/op_api/lib:${LD_LIBRARY_PATH:-}
+
+python3 -c 'from vllm_ascend.expert_offload.native_prefetch import _load_native_wait; _load_native_wait()' || exit 1
 
 export VLLM_TORCH_PROFILER_DIR=$PROF_RAW_DIR
 export VLLM_SERVER_DEV_MODE=1
@@ -143,9 +141,7 @@ ADDITIONAL_CONFIG=$(cat <<JSON
             "host_weight_numa_node": ${HOST_WEIGHT_NUMA_NODE:-null},
             "native_dispatch_dma_cpu": ${DMA_CPU:-null},
             "balance_max_transfers": 32,
-            "balance_npu_route_us": 2.0,
             "balance_npu_fixed_us": 200.0,
-            "balance_min_gain_us": 20.0,
             "max_num_tokens": 48,
             "cpuinfer_threads": ${CPU_THREADS:-null},
             "threadpool_count": 1,

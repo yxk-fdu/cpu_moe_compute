@@ -145,32 +145,3 @@ class NZMoEWrapper:
         inputs[slot].copy_(hidden.view_as(inputs[slot]), non_blocking=True)
         routes[slot].copy_(ids.to(torch.long), non_blocking=True)
         scores[slot].copy_(weights.float(), non_blocking=True)
-
-    def get_forward_output_buffers(self, hidden):
-        buffers = self._buffers(hidden)
-        slot = self.layer_idx % KExpertsCPUBuffer.buffer_depth
-        return buffers[4][slot], buffers[6][slot]
-
-    def forward_on_pinned_buffers(self, hidden, cuda_stream=None):
-        inputs, ids, _, scores, outputs, counts, _ = self._buffers(hidden)
-        slot = self.layer_idx % KExpertsCPUBuffer.buffer_depth
-        task = self.moe.forward_task(counts[slot].data_ptr(), self.num_experts_per_tok,
-                                     ids[slot].data_ptr(), scores[slot].data_ptr(),
-                                     inputs[slot].data_ptr(), outputs[slot].data_ptr(), False)
-        self.cpu_infer.submit(task)
-
-    def drain_pinned_forward(self):
-        self.cpu_infer.sync()
-
-    def submit_forward(self, hidden, ids, weights, cuda_stream=None):
-        # Direct callers have no readiness flag. Wait for their D2H copies.
-        self.copy_inputs_to_cpu_buffers(hidden, ids, weights)
-        if hidden.device.type != "cpu":
-            getattr(torch, hidden.device.type).current_stream(hidden.device).synchronize()
-        self.forward_on_pinned_buffers(hidden)
-
-    def sync_forward(self, hidden, cuda_stream=None):
-        self.drain_pinned_forward()
-        host, device = self.get_forward_output_buffers(hidden)
-        device.copy_(host, non_blocking=True)
-        return device

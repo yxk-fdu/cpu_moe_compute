@@ -23,7 +23,6 @@ export ASCEND_RT_VISIBLE_DEVICES="$NPU"
 export PYTHONPATH="$KT_BUILD:$ASCEND_REPO/csrc/lrc_policy:$ASCEND_REPO:${PYTHONPATH:-}"
 export ASCEND_CUSTOM_OPP_PATH="$ASCEND_REPO/vllm_ascend/_cann_ops_custom/vendors/custom_transformer:${ASCEND_CUSTOM_OPP_PATH:-}"
 export LD_LIBRARY_PATH="$ASCEND_REPO/vllm_ascend/_cann_ops_custom/vendors/custom_transformer/op_api/lib:${LD_LIBRARY_PATH:-}"
-export KT_MOE_COMPLETION_RT_PRIORITY=0 KT_MOE_COMPLETION_SPIN_US=3000
 export CPU_MOE_CLOCK_ANCHORS=1
 export VLLM_LOGGING_LEVEL=INFO PYTHONUNBUFFERED=1 PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
 export VLLM_USE_V1=1 VLLM_USE_V2_MODEL_RUNNER=0 VLLM_SERVER_DEV_MODE=1
@@ -31,8 +30,8 @@ export VLLM_ASCEND_OFFLOAD_THRESHOLD=32
 export ASCEND_CONNECT_TIMEOUT=10000 ASCEND_TRANSFER_TIMEOUT=10000
 export VLLM_ENGINE_READY_TIMEOUT_S=10000 VLLM_RPC_TIMEOUT=3600000 VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=30000
 unset KT_MOE_RT_PRIORITY KT_MOE_LIFECYCLE_TRACE KT_MOE_LIFECYCLE_WORKERS
-unset KT_MOE_PHASE_TIMING CPU_MOE_CLOCK_CALIBRATION CPU_MOE_ASYNC_RESULT CPU_MOE_ASYNC_VALIDATE_OUTPUTS
-unset KT_MOE_TASK_TRACE KT_MOE_PAGE_TRACE VLLM_ASCEND_CPU_MOE_TRACE VLLM_ASCEND_PROFILE_DIAG_LOG
+unset CPU_MOE_CLOCK_CALIBRATION
+unset KT_MOE_TASK_TRACE KT_MOE_PAGE_TRACE VLLM_ASCEND_PROFILE_DIAG_LOG
 if [[ ${CPU_MOE_PROFILE:-1} == 1 ]]; then
     export KT_MOE_CPU_TRACE="$RUN_DIR/cpu_compute_%p.jsonl"
 else
@@ -70,8 +69,8 @@ combine = Path(os.environ['ASCEND_REPO'])/'vllm_ascend/expert_offload/cpu_backen
 if not combine.is_file():
     raise SystemExit('Missing mapped combine library; run csrc/cpu_moe_mapped_combine/build.sh first')
 import _vllm_ascend_lrc
-if os.environ['PREFETCH'] == '1':
-    import _vllm_ascend_prefetch_wait
+from vllm_ascend.expert_offload.native_prefetch import _load_native_wait
+_load_native_wait()  # Eager submission also uses native value events.
 print(f'[experiment] vLLM={version}, NPU={os.environ["NPU"]}, BS={os.environ["BS"]}, DSpark={os.environ["DSPARK"]}, prefetch={os.environ["PREFETCH"]}')
 PYCODE
 ADDITIONAL_CONFIG=$(python - <<'PYCODE'
@@ -83,8 +82,8 @@ def number(key):
 numa_node = number('NUMA_NODE')
 cpu=dict(enabled=True,native_dispatch_dma_cpu=number('DMA_CPU'),
          host_weight_numa_node=number('HOST_WEIGHT_NUMA_NODE'),
-         balance_max_transfers=32,balance_npu_route_us=2.0,
-         balance_npu_fixed_us=200.0,balance_min_gain_us=20.0,
+         balance_max_transfers=32,
+         balance_npu_fixed_us=200.0,
          max_num_tokens=48,
          cpuinfer_threads=number('CPU_THREADS'),threadpool_count=1,numa_nodes=[numa_node] if numa_node is not None else None)
 offload=dict(expert_offload=True,h2d_backend='torch',prefill_delta_load=True,prefill_split_gmm=True,
