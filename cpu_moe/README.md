@@ -17,14 +17,9 @@
 
 CPU MoE 启用后，Ascend 将最终 NZ 权重和 scale 的 Tensor 所有者交给本目录的 `NZMoEWrapper`。C++ `NZMOE` 和 Ascend 原生 DMA 使用同一批地址。CPU 后端按专家分组并复用重复选中专家的解包结果。此路径使用模型原有权重，按 [共享 NZ 配对说明](../README.md#共享-nz-配对) 编译和配置。
 
-```text
-vLLM-Ascend 最终路由 → C++ 轮询输入就绪 → planner 分工
-  ├─ 已驻留专家 ────────────────────→ NPU 计算
-  ├─ 需要搬运的专家 → DMA 写入权重、scale 和槽位映射 → NPU 计算
-  └─ 留在 CPU 的专家 → CPUInfer → ARM / x86 计算 → BF16 部分结果
-                                                ↓
-                               NPU 合并两边的路由加权结果
-```
+![共享 NZ 的 MoE 执行架构](../figures/shared-nz-moe.png)
+
+[查看可编辑的架构图](../figures/shared-nz-moe.md)。蓝色表示 NPU，绿色表示框架的主机侧调度，紫色表示独立 CPU 计算后端。
 
 CPUInfer 在注册好的输入和输出缓冲区上执行任务。对有 CPU 路由的 token，先准备输入，再用共享 MXFP4 NZ 权重计算 gate/up 投影、DeepSeek V4 SwiGLU 和 down 投影。跳过分配给其他路径的路由，最后按 token 原来的路由顺序累加，写出 BF16 的 CPU 部分结果。
 
