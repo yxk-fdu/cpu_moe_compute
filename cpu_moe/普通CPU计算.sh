@@ -36,11 +36,7 @@ if ! python3 -c "import acl" >/dev/null 2>&1; then
 fi
 
 KT_BUILD=${KT_BUILD:?Set KT_BUILD to the built shared NZ package directory}
-export KT_MOE_MATCH_NPU_MXFP8=1
-export KT_MOE_MXFP4_TOKEN_REUSE=0
-export KT_GROUP_MIN_LEN=10
 
-export KT_MOE_PIN_WEIGHTS=1
 
 export KT_MOE_COMPLETION_RT_PRIORITY=0
 export KT_MOE_COMPLETION_SPIN_US=3000

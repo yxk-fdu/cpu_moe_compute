@@ -136,18 +136,6 @@ T 由 NPU 路由的 active.sum() 经 sentinel 传到 CPU 日志，重复 sentine
 
 当前修改通过合成 fixture 验证 T 标签、时钟偏移映射、缺锚点拒绝与精确裁剪，尚未完成新采集的真机端到端验证。截图是目标效果，使用前仍须完成 worker 接入、真实采集和原始设备时钟映射核对。
 
-## 覆盖完整 CPU 结果归并的可选补丁
+## NZ 计算计时边界
 
-现有最小开关只记录 part compute。若要求从外层 CPU 计算开始到 CPU 结果归并及类型转换完成，提供 `profile合成指南/脚本/cpu_compute_total.patch` 供隔离环境审查与编译验证。该补丁增加 `KT_MOE_CPU_TRACE_KIND=total`，写 `cpu_moe.compute_total`，并关闭原 part span，避免重复计时。边界到外层 TP_MOE forward 内 merge_results 完成为止，仍不包含 Python 返回、completion 通知和设备侧结果使用。
-
-应用并重新编译后启用：
-
-```bash
-export KT_MOE_CPU_TRACE_KIND=total
-export KT_MOE_CPU_TRACE="$CAPTURE/cpu_compute_%p.jsonl"
-# 采集完成并校时后，包装器显式选择新事件：
-CPU_MOE_COMPUTE_EVENT=cpu_moe.compute_total \
-  bash profile合成指南/脚本/merge_cpu_compute_latest.sh "$TRACE" "$CPU_LOG" "$CLOCK_ANCHORS" "$OUT"
-```
-
-补丁尚未编译或真机验证，不能直接当作当前服务器已有能力。原有 `KT_DECODE_TIMING=1` / `KT_PREFILL_TIMING=1` 统计 submit 到 sync 的聚合时间，会混入排队，不等于这里的最小计算区间；`FORWARD_TIME_REPORT` 是编译期详细打印，也不作为本次最小采集开关。
+当前 `cpu_moe.compute` 来自 `kt_nz::MoE::forward`。计时包含按专家分组、两次投影、激活和 BF16 输出归并。输入就绪前的等待、队列等待、专家 DMA 和 NPU 合并分别在其他阶段。

@@ -36,20 +36,9 @@ python3 merge_cpu_compute_trace.py "$TRACE" "$CPU_LOG" \
 
 已通过 Python 标准库 fixture：T0/T2/Tunknown、故意不同 wall 时钟下的 RAW marker 映射、缺 marker 拒绝、1.8e15 微秒绝对时间戳下原始 0.125 微秒事件保持与边界精确裁剪。没有运行模型、没有启动/停止服务、没有取得新的端到端 NPU 采集。
 
-## 当前源码的精确计算边界
+## 当前 NZ 计算区间
 
-调用点：`cpu_moe/dependencies/ktransformers-AK/kt-kernel/operators/llamafile/moe.hpp:1280` 的 `forward()`：
-
-```cpp
-kt::cpu_trace::Span trace(config_.layer_idx, tp_part_idx, qlen, k, expert_ids,
-                         [this](int64_t id) { return config_.should_skip_expert(id); });
-forward_impl(qlen, k, expert_ids, weights, input, output_in);
-// Span 析构采样结束时间。
-```
-
-它涵盖该 NUMA/TP part 的 `forward_impl()` 到返回，本 part float 输出已经写入；不包含其后上层 `TP_MOE::merge_results()` 的跨 part 归约和输出类型转换，也不含任务 completion 通知、Python/上层返回和 H2D。即使 `threadpool_count=1`，后续输出 dtype 转换仍在范围外。因此现有最小开关适合本图的 **part compute**，不能将其标成完整 CPU 后端调用直到最终结果返回。如果研究目标必须覆盖后端完整返回，需要另加外层 span，不能直接重命名此字段。
-
-E 为非 skip 专家 ID 去重数（固定容量数组；`expert_ids_truncated=true` 时可能不完整），C 为非 skip 路由条目总数 `expert_route_count`。L 为源码零起点 layer 加 1。
+`cpu_moe/backend/nz/moe.hpp` 的 `MoE::forward` 创建 `kt::cpu_trace::Span`。它从 CPU 读取有效 token 数后开始，到 CPU 输出写完为止，包括按路由归并。队列等待、完成通知和 NPU 侧合并位于区间外。
 
 ## 可审查的当前 profiler 接入补丁
 
@@ -82,40 +71,3 @@ curl -f -X POST http://127.0.0.1:8151/stop_profile
 停止钩子的 NPU synchronize 会等待已排队 NPU 工作及其 CPU callback 结果回传，但不替代 benchmark 完成等待；尚未提交的 CPU 任务不能靠 synchronize 保证。随后等待 profiler 解析完成，按 PID 配对 CPU JSONL、marker JSONL 与 Ascend trace，按前述命令合成。已有旧采集没有这些 marker，补丁不能事后恢复缺失的时钟关系。
 
 补丁尚未在新模型运行中验证；这里只做源码核对、Python 语法和标准库 fixture 验证。导出窗口使用本次已校时 CPU compute 与唯一匹配 roundtrip 的连续最早起点/最晚终点并集，保留窗口内所有原轨道原事件，窗口内部 ts/dur 原值不改，只精确裁剪跨界事件。
-
-## 完整 CPU 后端计算结果的可选最小补丁
-
-现有开关 `KT_DECODE_TIMING=1` / `KT_PREFILL_TIMING=1` 在 Python 路径记录 submit→sync 聚合打印，包含提交/排队等待，不是纯计算 span，也未输出本合成工具需要的逐任务 JSONL。`FORWARD_TIME_REPORT` 是 C++ 编译宏，包含详细打印而非最小开关。`KT_MOE_PHASE_TIMING` 是内部阶段耗时统计，本任务不需要。
-
-`cpu_compute_total.patch` 提供一个小型、可审查的补充方案。应用根目录必须是 `cpu_moe/` 内的以下相对目录（先根据实际环境确定 `cpu_moe` 的绝对路径）：
-
-```
-dependencies/ktransformers-AK/kt-kernel
-```
-
-两个目标文件真实存在：`cpu_backend/cpu_compute_trace.h`、`operators/moe-tp.hpp`。在隔离副本执行：
-
-```bash
-cd "$KT_KERNEL_COPY"
-git apply --check "$BACKUP/scripts/cpu_compute_total.patch"
-git apply "$BACKUP/scripts/cpu_compute_total.patch"
-# 按当前容器和 kt_kernel 原有构建流程重编扩展，确认实际运行加载了新 .so。
-export KT_MOE_CPU_TRACE="$CAPTURE/cpu_compute_%p.jsonl"
-export KT_MOE_CPU_TRACE_KIND=total
-```
-
-默认不设 `KT_MOE_CPU_TRACE_KIND` 时保持旧 `cpu_moe.compute` 的 part 作用域；设为 `total` 时仅记录新增 `cpu_moe.compute_total`，禁用嵌套 part 事件。新增事件 `part=-1`，范围从外层 TP `forward` 调度 NUMA 计算之前，到 `merge_results` 完成并写出最终 CPU 输出之后，包含线程池调度/join、跨 NUMA 合并及 dtype 转换。不含任务队列排队、后续 completion 通知、Python返回以及 H2D；它代表“CPU计算完成、结果已写出”，不能当成CPU→NPU整体往返。保持旧事件语义，绝不能将 total 与内部 part 时长相加。
-
-合成时显式选择：
-
-```bash
-python3 merge_cpu_compute_trace.py "$TRACE" "$CPU_LOG" \
-  --compute-event cpu_moe.compute_total \
-  --clock-alignment "$CAPTURE/cpu_clock_anchors_${PID}.jsonl" \
-  --include-actual-compute --actual-compute-only \
-  --out "$OUT/trace_view_cpu_compute.json" \
-  --stats "$OUT/cpu_compute_stats.json" \
-  --report "$OUT/cpu_compute_report.txt"
-```
-
-两个补丁均已在隔离原始副本通过 `git apply --check`。总计时 header 在远端任务日志目录通过独立 `g++ -std=c++20 -pthread` fixture：默认仅旧 compute、total 模式仅 compute_total，且 T/E/C 字段保持。合成 fixture 通过 total 显式选择且排除嵌套 part。**没有重编整个真实 kt_kernel 扩展，也没有运行模型验证该总计时接入**；补丁保留为待审方案，未应用到线上源码或服务。
