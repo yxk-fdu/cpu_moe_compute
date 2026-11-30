@@ -52,10 +52,7 @@ class NZMoEWrapper:
 
     def __init__(self, *, native_weights, layer_idx, num_experts, num_experts_per_tok,
                  hidden_size, moe_intermediate_size, cpuinfer_threads, threadpool_count,
-                 chunked_prefill_size, numa_nodes=None, compute_cpus=(), weight_path="",
-                 gpu_experts_mask=None, cpu_save=False, max_deferred_experts_per_token=0):
-        if weight_path or cpu_save or gpu_experts_mask is not None or max_deferred_experts_per_token:
-            raise ValueError("NZ requires shared weight buffers and finalized CPU routes")
+                 chunked_prefill_size, numa_nodes=None, compute_cpus=()):
         if threadpool_count != 1:
             raise ValueError("NZ requires one NUMA pool")
         self.native_weights = native_weights.validate(num_experts, hidden_size, moe_intermediate_size)
@@ -65,9 +62,15 @@ class NZMoEWrapper:
         self.hidden_size = hidden_size
         self.moe_intermediate_size = moe_intermediate_size
         self.chunked_prefill_size = chunked_prefill_size
-        self.max_deferred_experts_per_token = 0
         self.cpu_infer = self._get_cpu_infer(cpuinfer_threads, threadpool_count, numa_nodes, compute_cpus)
-        self.moe = None
+        self.moe = kt_kernel_ext.moe.NZMOE(
+            self.cpu_infer.backend_, self.layer_idx, self.hidden_size, self.moe_intermediate_size,
+            self.num_experts_per_tok, self.chunked_prefill_size, self.native_weights.pointers())
+        if self.moe.weight_pointers() != self.native_weights.pointers():
+            raise RuntimeError("NZ CPU is not borrowing the DMA source bytes")
+        print(f"[CPU-NZ] layer={self.layer_idx} experts={self.num_experts} "
+              "layout=MXFP4_NZ shared_dma_sources=True weight_copies=0 "
+              "dispatch=CPP_FLAG compute=CPP result=CPP_EVENT_MAPPED_HOST", flush=True)
 
     @classmethod
     def _get_cpu_infer(
@@ -115,22 +118,6 @@ class NZMoEWrapper:
         cls._cpu_infer_instance = kt_kernel_ext.CPUInfer(worker_config)
         cls._cpu_infer_config = config
         return cls._cpu_infer_instance
-
-    def load_weights(self, physical_to_logical_map_cpu=None):
-        if self.moe is not None:
-            raise RuntimeError("NZ weights are immutable after registration")
-        if physical_to_logical_map_cpu is not None:
-            expected = torch.arange(self.num_experts, dtype=torch.int32)
-            if not torch.equal(physical_to_logical_map_cpu, expected):
-                raise ValueError("NZ CPU requires logical expert order")
-        self.moe = kt_kernel_ext.moe.NZMOE(
-            self.cpu_infer.backend_, self.layer_idx, self.hidden_size, self.moe_intermediate_size,
-            self.num_experts_per_tok, self.chunked_prefill_size, self.native_weights.pointers())
-        if self.moe.weight_pointers() != self.native_weights.pointers():
-            raise RuntimeError("NZ CPU is not borrowing the DMA source bytes")
-        print(f"[CPU-NZ] layer={self.layer_idx} experts={self.num_experts} "
-              "layout=MXFP4_NZ shared_dma_sources=True weight_copies=0 "
-              "dispatch=CPP_FLAG compute=CPP result=CPP_EVENT_MAPPED_HOST", flush=True)
 
     @staticmethod
     def set_capture_batch_sizes(sizes):

@@ -43,7 +43,8 @@ class TaskQueue {
   std::atomic<size_t> pending;
   std::thread workerThread;
   std::mutex mtx;
-  std::condition_variable cv;
+  std::condition_variable work_cv;
+  std::condition_variable completion_cv;
 
   void worker();
 };

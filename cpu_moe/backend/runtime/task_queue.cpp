@@ -61,7 +61,8 @@ TaskQueue::~TaskQueue() {
     std::lock_guard<std::mutex> lock(mtx);
     done.store(true, std::memory_order_release);
   }
-  cv.notify_all();
+  work_cv.notify_one();
+  completion_cv.notify_all();
   if (workerThread.joinable()) workerThread.join();
 
   Node* node = head.load(std::memory_order_relaxed);
@@ -85,7 +86,7 @@ void TaskQueue::enqueue(std::function<void()> task) {
     std::lock_guard<std::mutex> lock(mtx);
   }
   // 唤醒队列线程后返回，不等待计算完成。
-  cv.notify_one();
+  work_cv.notify_one();
 }
 
 void TaskQueue::sync(size_t allow_n_pending) {
@@ -102,7 +103,7 @@ void TaskQueue::sync(size_t allow_n_pending) {
   kt::cpu_trace::mark("sync_mutex_acquired");
   if(pending.load(std::memory_order_acquire)>allow_n_pending && !done.load(std::memory_order_acquire)){
     kt::cpu_trace::mark("sync_cv_sleep_enter");
-    cv.wait(lock, [&] {
+    completion_cv.wait(lock, [&] {
       return pending.load(std::memory_order_acquire) <= allow_n_pending
           || done.load(std::memory_order_acquire);
     });
@@ -132,7 +133,7 @@ void TaskQueue::worker() {
         kt::cpu_trace::mark("queue_pending_decremented");
       }
       // 唤醒 sync() 等待者，重新检查 pending 是否满足条件。
-      cv.notify_all();
+      completion_cv.notify_all();
       {kt::cpu_trace::ContextScope scope({curr->trace_id,curr->trace_layer});kt::cpu_trace::mark("queue_completion_notify_done");}
     } else {
       // Codex: keep the empty queue active for 50 ms after the previous task.
@@ -142,7 +143,7 @@ void TaskQueue::worker() {
       });
       // Codex: the locked predicate closes the spin-to-sleep lost-wakeup window.
       std::unique_lock<std::mutex> lock(mtx);
-      cv.wait(lock, [&] {
+      work_cv.wait(lock, [&] {
         return curr->next.load(std::memory_order_acquire) != nullptr
             || done.load(std::memory_order_acquire);
       });
