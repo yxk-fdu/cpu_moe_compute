@@ -8,6 +8,13 @@
 namespace py = pybind11;
 
 PYBIND11_MODULE(kt_kernel_ext, m) {
+  m.def("start_compute_trace", [](const std::string& path) {
+    auto& writer = kt::cpu_trace::writer();
+    if (writer.enabled()) return false;
+    if (!writer.open(path)) throw std::runtime_error("Cannot open CPU MoE trace: " + path);
+    return true;
+  });
+  m.def("stop_compute_trace", [] { kt::cpu_trace::writer().close(); });
   m.def("lifecycle_begin", &kt::cpu_trace::begin);
   m.def("set_lifecycle_enabled", &kt::cpu_trace::set_lifecycle_enabled);
   m.def("lifecycle_enabled", &kt::cpu_trace::lifecycle_enabled);

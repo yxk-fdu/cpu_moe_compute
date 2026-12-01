@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <mutex>
 #include <string>
+#include <stdexcept>
 #include <thread>
 #include <time.h>
 #include <unistd.h>
@@ -87,18 +88,28 @@ class Writer {
   Writer() {
     const char* value = std::getenv("KT_MOE_CPU_TRACE");
     if (!value || !*value) return;
-    std::string path(value), pid = std::to_string(getpid());
+    if (!open(value)) perror("KT_MOE_CPU_TRACE open failed");
+  }
+  // Called at worker initialization and after native queues are drained.
+  bool open(const std::string& requested) {
+    if (file_) return false;
+    std::string path(requested), pid = std::to_string(getpid());
     for (size_t pos = 0; (pos = path.find("%p", pos)) != std::string::npos; pos += pid.size()) path.replace(pos, 2, pid);
     file_ = fopen(path.c_str(), "a");
-    if (!file_) { perror("KT_MOE_CPU_TRACE open failed"); return; }
+    if (!file_) return false;
+    stopping_ = false;
+    written_ = 0;
+    dropped_ = 0;
     setvbuf(file_, nullptr, _IOFBF, 64 * 1024);
     thread_ = std::thread([this] { run(); });
     fprintf(stderr, "[KT_CPU_TRACE] local_file=%s pid=%d\n", path.c_str(), int(getpid()));
+    return true;
   }
-  ~Writer() {
+  ~Writer() { close(); }
+  void close() {
     if (!file_) return;
     { std::lock_guard<std::mutex> lock(mutex_); stopping_ = true; }
-    cv_.notify_one(); thread_.join(); fclose(file_);
+    cv_.notify_one(); thread_.join(); fclose(file_); file_ = nullptr;
   }
   bool enabled() const { return file_ != nullptr; }
   void push(const Record& record) noexcept {

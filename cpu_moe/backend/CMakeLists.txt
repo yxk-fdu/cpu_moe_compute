@@ -46,3 +46,8 @@ endif()
 install(TARGETS kt_kernel_ext LIBRARY DESTINATION kt_kernel)
 install(DIRECTORY kt_kernel/ DESTINATION kt_kernel FILES_MATCHING PATTERN "*.py")
 install(FILES runtime/kt_dispatch_api.h DESTINATION kt_kernel/include)
+
+option(CPU_MOE_BUILD_ASCEND "Build Ascend dispatch, stream waits and mapped combine" OFF)
+if(CPU_MOE_BUILD_ASCEND)
+    add_subdirectory(ascend)
+endif()

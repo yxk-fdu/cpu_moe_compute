@@ -16,7 +16,9 @@ CPU 后端支持从源码构建 wheel 并安装到 worker 的 Python 环境，�
 
 ## 两个仓库的关系
 
-还必须单独准备 [vllm-ascend 的 `moe_cpu_compute_v1-on-0928` 分支](https://github.com/yxk-fdu/vllm-ascend/tree/moe_cpu_compute_v1-on-0928)。**Ascend侧代码与CPU计算后端缺一不可**：前者负责CPU/NPU专家分工、LRC、搬运、预取和同步；本仓库 `cpu_moe/` 负责CPU专家计算。
+Model Runner V2 接入见 [vllm-ascend 主线 PR #23993](https://github.com/vllm-project/vllm-ascend/pull/23993)。CPU 关闭时 V2 沿用框架的专家搬运。开启 CPU 后，`cpu_moe/backend` 提供 C++ 派发、专家计算和搬运，并按配置启用 LRC、下一层预测预取与诊断。构建 V2 使用的 Ascend wheel 请参照[后端安装与接口](cpu_moe/backend/README.md)。
+
+下文的参考启动脚本和实验数据对应 [0928 分支](https://github.com/yxk-fdu/vllm-ascend/tree/moe_cpu_compute_v1-on-0928)，该分支在框架内实现专家分工、LRC、搬运和预取。
 
 ### 共享 NZ 配对
 
