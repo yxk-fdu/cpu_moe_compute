@@ -1,0 +1,23 @@
+[build-system]
+requires = ["scikit-build-core>=0.11", "pybind11>=2.11"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "cpu-moe-compute"
+version = "0.1.0"
+description = "Native CPU expert execution on shared Ascend NZ MXFP4 weights"
+readme = "README.md"
+requires-python = ">=3.8"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+classifiers = ["Operating System :: POSIX :: Linux", "Programming Language :: C++"]
+
+[project.optional-dependencies]
+ascend = ["torch"]
+
+[project.urls]
+Repository = "https://github.com/yxk-fdu/cpu_moe_compute"
+
+[tool.scikit-build]
+minimum-version = "0.11"
+wheel.packages = []

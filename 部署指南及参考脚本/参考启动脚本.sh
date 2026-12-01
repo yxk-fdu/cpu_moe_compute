@@ -3,7 +3,6 @@
 set -euo pipefail
 export WORKSPACE=${WORKSPACE:?Set WORKSPACE to the vLLM workspace}
 export ASCEND_REPO=${ASCEND_REPO:-$WORKSPACE/vllm-ascend}
-export KT_BUILD=${KT_BUILD:?Set KT_BUILD to the built shared NZ package directory}
 export MODEL_PATH=${MODEL_PATH:?Set MODEL_PATH to the existing model directory}
 export NPU=${NPU:-4} PORT=${PORT:-8144} BS=${BS:-1}
 export DSPARK=${DSPARK:-7} PREFETCH=${PREFETCH:-0}
@@ -20,7 +19,7 @@ if ! python -c 'import acl' >/dev/null 2>&1; then
     set -u
 fi
 export ASCEND_RT_VISIBLE_DEVICES="$NPU"
-export PYTHONPATH="$KT_BUILD:$ASCEND_REPO/csrc/lrc_policy:$ASCEND_REPO:${PYTHONPATH:-}"
+export PYTHONPATH="${KT_BUILD:+$KT_BUILD:}$ASCEND_REPO/csrc/lrc_policy:$ASCEND_REPO:${PYTHONPATH:-}"
 export ASCEND_CUSTOM_OPP_PATH="$ASCEND_REPO/vllm_ascend/_cann_ops_custom/vendors/custom_transformer:${ASCEND_CUSTOM_OPP_PATH:-}"
 export LD_LIBRARY_PATH="$ASCEND_REPO/vllm_ascend/_cann_ops_custom/vendors/custom_transformer/op_api/lib:${LD_LIBRARY_PATH:-}"
 export CPU_MOE_CLOCK_ANCHORS=1

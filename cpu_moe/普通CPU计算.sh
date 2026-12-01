@@ -35,7 +35,6 @@ if ! python3 -c "import acl" >/dev/null 2>&1; then
     echo "[env] source CANN"
 fi
 
-KT_BUILD=${KT_BUILD:?Set KT_BUILD to the built shared NZ package directory}
 
 
 unset KT_MOE_RT_PRIORITY # Continuous FIFO triggered RT throttling; pending refinement.
@@ -51,7 +50,7 @@ export CPU_MOE_CLOCK_ANCHORS=1
 
 unset VLLM_ASCEND_PROFILE_DIAG_LOG
 
-export PYTHONPATH="$KT_BUILD:$ASCEND_REPO/csrc/lrc_policy:$ASCEND_REPO:${PYTHONPATH:-}"
+export PYTHONPATH="${KT_BUILD:+$KT_BUILD:}$ASCEND_REPO/csrc/lrc_policy:$ASCEND_REPO:${PYTHONPATH:-}"
 
 export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
 
