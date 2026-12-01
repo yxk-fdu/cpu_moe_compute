@@ -43,6 +43,8 @@ python3 moe_stats.py report --hit-stats hit_test_20261014/hit_stats.json
 python3 moe_stats.py report --cpu-log /absolute/path/cpu_compute_PID.jsonl --tokens 8 --out /tmp/cpu_stats.json
 ```
 
+CPU 日志报表与仓库内的 `cpu_moe/merge_cpu_compute_trace.py` 共用按需迁入计数逻辑，请保留仓库目录结构。按 PID 和 task_id 关联 lifecycle 决策，缺少依据时总数为 null。
+
 --tokens 8 仅用于当前 spec7、batch1 的8-token验证调用；这是形状筛选，不是通用 decode 检测。不要直接用于其他投机长度或多请求混跑，也不能保证排除恰为8-token的 prefill。
 可加 --since-ns START --until-ns END，按 wall_ns 过滤 [START,END)。不指定则扫描整个文件。
 输出 CPU 唯一专家数的均值/中位数/p90/max、CPU 路由次数、选中搬运专家总数和每记录均值、各层记录数、日志丢失提示。

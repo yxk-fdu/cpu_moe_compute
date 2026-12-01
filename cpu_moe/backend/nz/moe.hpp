@@ -155,7 +155,6 @@ class MoE {
     route_slot_.resize(capacity);
     work_.reserve(capacity);
     gates_.reserve(capacity*2*intermediate_);
-    down_.reserve(capacity*hidden_);
 
   }
   auto weight_pointers() const {return sources_;}
@@ -190,9 +189,7 @@ class MoE {
       return;
     }
     const size_t gate_size=size_t(active)*2*intermediate_;
-    const size_t down_size=size_t(active)*hidden_;
     if (gates_.size()<gate_size) gates_.resize(gate_size);
-    if (down_.size()<down_size) down_.resize(down_size);
 
     const auto prepare_inputs = [&] {
       for (int t=0; t<tokens; ++t) {
@@ -211,6 +208,8 @@ class MoE {
       return;
     }
 #endif
+    const size_t down_size=size_t(active)*hidden_;
+    if (down_.size()<down_size) down_.resize(down_size);
     pool_->dispense_backend()->do_numa_job([&](int part) {
       auto* sub=pool_->get_subpool(part);
       prepare_inputs();

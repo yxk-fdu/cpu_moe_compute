@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-WS=/mnt/share/y50063808/vllm-ascend-workspace/cpu_moe
+WS=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 CPU_DIR="${CPU_COMPUTE_TRACE_DIR:-/tmp/cpu_moe_compute}"
 TRACE="${1:-}"
 CPU_LOG="${2:-}"
@@ -24,10 +24,13 @@ if [[ -z "$CPU_LOG" && -f "$TRACE" ]]; then
     CPU_LOG=$(python3 "$WS/select_cpu_compute_log.py" "$TRACE" "$CPU_DIR")
 fi
 [[ -f "$TRACE" && -f "$CPU_LOG" ]] || { echo "Need Ascend trace and /tmp CPU log from the same run; run this script inside cpu_moe or pass both paths." >&2; exit 1; }
-OUT_DIR="${TRACE%/*}"
+OUT_DIR=${4:-$(dirname -- "$TRACE")}
+mkdir -p -- "$OUT_DIR"
+anchors=()
+if [[ -n "${3:-}" ]]; then anchors=(--clock-alignment "$3"); fi
 printf 'Ascend trace: %s\nCPU log: %s\n' "$TRACE" "$CPU_LOG"
 python3 "$WS/merge_cpu_compute_trace.py" "$TRACE" "$CPU_LOG" \
-    --include-actual-compute --actual-compute-only \
+    "${anchors[@]}" --compute-event "${CPU_MOE_COMPUTE_EVENT:-cpu_moe.compute}" --actual-compute-only \
     --out "$OUT_DIR/trace_view_cpu_compute.json" \
     --stats "$OUT_DIR/cpu_compute_stats.json" \
     --report "$OUT_DIR/cpu_compute_report.txt"

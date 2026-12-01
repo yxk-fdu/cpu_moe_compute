@@ -6,12 +6,128 @@ import collections
 import json
 from pathlib import Path
 import statistics
+from decimal import Decimal
+
+
+def prepare_clock_alignment(events, records, alignment, compute_event):
+    """Map CPU clocks using paired host-profiler markers; never infer from overlap."""
+    if alignment is None:
+        for r in records:
+            if r.get("event") == compute_event:
+                r["_aligned_ts_us"] = str(Decimal(r["wall_ns"]) / 1000)
+        return {}
+    by_name = collections.defaultdict(list)
+    for e in events:
+        if e.get("ph") == "X" and e.get("name", "").startswith("CPU_MOE_CLOCK_ANCHOR_"):
+            by_name[e["name"]].append(e)
+    anchors = collections.defaultdict(list)
+    tags = collections.defaultdict(list)
+    capture_index = collections.Counter()
+    for r in alignment:
+        pid = int(r["pid"])
+        if r.get("tag") == "start":
+            capture_index[pid] += 1
+        matches = by_name.get(r["marker_name"])
+        if not matches:
+            continue  # A PID's append-only file also contains previous captures.
+        if len(matches) != 1:
+            raise ValueError(f"Clock marker must match exactly once: {r['marker_name']}")
+        tags[pid].append((r.get("tag"), capture_index[pid]))
+        before, after = Decimal(str(r["before_raw_ns"])), Decimal(str(r["after_enter_raw_ns"]))
+        if after < before:
+            raise ValueError("Invalid clock marker bracket")
+        anchors[int(r["pid"])].append(((before+after)/2, Decimal(str(matches[0]["ts"])), (after-before)/2000))
+    maps, info = {}, {}
+    for pid in {int(r["pid"]) for r in records if r.get("event") == compute_event}:
+        labels = [tag for tag, _ in tags[pid]]
+        sessions = {index for _, index in tags[pid]}
+        if labels not in (["start", "stop"], [None, None]) or len(sessions) != 1:
+            raise ValueError(f"PID {pid} requires one complete start/stop clock pair in this trace")
+        xs = anchors[pid]
+        if len(xs) < 2 or xs[-1][0] <= xs[0][0]:
+            raise ValueError(f"PID {pid} requires at least two distinct clock markers bracketing compute")
+        a,b = xs[0],xs[-1]
+        slope=(b[1]-a[1])/(b[0]-a[0])
+        if abs(slope / Decimal("0.001") - 1) > Decimal("0.001"):
+            raise ValueError(f"PID {pid}: implausible clock drift (>1000ppm)")
+        maps[pid]=(a,b,slope)
+        info[str(pid)] = dict(source_clock="CLOCK_MONOTONIC_RAW", target_clock="profiler host timeline (assumes Ascend export maps device to host)", anchors=len(xs), scale_us_per_ns=str(slope), max_bracket_uncertainty_us=str(max(x[2] for x in xs)), max_fit_residual_us=str(max(abs(a[1]+(x[0]-a[0])*slope-x[1]) for x in xs)))
+    for r in records:
+        if r.get("event") != compute_event: continue
+        a,b,slope=maps[int(r["pid"])]
+        raw=Decimal(str(r["mono_raw_ns"]))
+        if not (a[0] <= raw and raw + Decimal(str(r["duration_ns"])) <= b[0]):
+            r["_outside_alignment_window"] = True
+            continue
+        r["_aligned_ts_us"] = str(a[1]+(raw-a[0])*slope)
+    return info
+
+
+def crop_to_cpu_window(trace, actual):
+    """Preserve original numeric timestamps/durations unless boundary clipping is needed."""
+    if not actual: return trace, None
+    lo=min(Decimal(str(a)) for _,a,_ in actual)
+    hi=max(Decimal(str(b)) for _,_,b in actual)
+    events=trace if isinstance(trace,list) else trace["traceEvents"]
+    out=[]
+    for e in events:
+        if "ts" not in e or e.get("ph") == "M": out.append(e); continue
+        a=Decimal(str(e["ts"]))
+        b=a+Decimal(str(e.get("dur",0)))
+        if e.get("ph") == "X":
+            if b <= lo or a >= hi: continue
+            if a < lo or b > hi:
+                e=dict(e,ts=str(max(a,lo)),dur=str(min(b,hi)-max(a,lo)))
+        elif not lo <= a <= hi: continue
+        out.append(e)
+    result=out if isinstance(trace,list) else dict(trace,traceEvents=out)
+    return result, dict(start_us=str(lo),end_us=str(hi))
+
+
+def demand_transfer_counts(records):
+    """Index the planner decision and the optional non-prefetch DMA cross-check."""
+    counts = {}
+    for r in records:
+        if not r.get("task_id") or r.get("pid") is None:
+            continue
+        event = r.get("event")
+        if event == "cpu_moe.lifecycle":
+            prefix = "demand_transfers_"
+            phase = r.get("phase", "")
+            if not phase.startswith(prefix) or not phase[len(prefix):].isdecimal():
+                continue
+            count = int(phase[len(prefix):])
+        elif event == "cpu_moe.native_dma_submit" and r.get("prefetch") == 0:
+            count = r["experts"]
+        else:
+            continue
+        key = (r["pid"], r["task_id"])
+        if counts.setdefault(key, count) != count:
+            raise ValueError(f"Conflicting demand transfer counts for PID/task {key}")
+    return counts
+
+
+def transfer_count(record, counts):
+    count = counts.get((record.get("pid"), record.get("task_id")))
+    if count is not None:
+        return count
+    # Positive historical counts were encoded explicitly. Old writers also
+    # emitted zero when no count was supplied, so only positives are usable.
+    legacy = record.get("transfer_count")
+    return legacy if isinstance(legacy, int) and legacy > 0 else None
 
 
 def cpu_span_name(record):
-    """One-based layer, unique CPU experts, non-deduplicated CPU routes."""
+    """Layer, unique CPU experts, CPU routes, layer demand-admitted experts.
+
+    transfer_count is a set count, not individual tensor copies; legacy logs
+    cannot establish zero transfers and are explicitly labelled unknown.
+    """
     calls = record.get('expert_route_count')
-    return f"L{int(record['layer']) + 1}_E{record['expert_count']}_C{calls if calls is not None else 'unknown'}"
+    transfers = record.get('transfer_count')
+    if transfers is None:
+        transfers = 'unknown'
+    return f"L{int(record['layer']) + 1}_E{record['expert_count']}_C{calls if calls is not None else 'unknown'}_T{transfers}"
 
 
 def union(intervals):
@@ -106,7 +222,7 @@ def reorder_threads(events, anchor, cpu_tids, lead_tids):
             known.add(e.get('tid'))
             if e.get('name') == 'thread_sort_index':
                 existing[e.get('tid')] = e.get('args', {}).get('sort_index', 0)
-    ordered = sorted(known, key=lambda t: (existing.get(t, 0), t))
+    ordered = sorted(known.difference(cpu_tids), key=lambda t: (existing.get(t, 0), t))
     at = min((ordered.index(t) for t in lead_tids if t in ordered), default=0)
     ordered[at:at] = [t for t in cpu_tids if t not in ordered]
     return [dict(ph='M', name='thread_sort_index', pid=anchor, tid=t, args=dict(sort_index=i))
@@ -155,7 +271,7 @@ def step_stats(placed, intervals, ends):
             npu_busy_ms=None if busy is None else round(busy / 1000, 3),
             overlap_ms=None if ov is None else round(ov / 1000, 3),
             exposed_ms=None if ov is None else round((cpu - ov) / 1000, 3),
-            masked_pct=None if not ov else round(100 * ov / cpu, 1),
+            masked_pct=None if ov is None or not cpu else round(100 * ov / cpu, 1),
             tokens=None if len(tokens) != 1 else next(iter(tokens)),
             tok_per_s=round(1000 / span_ms, 2) if single and span_ms > 0 else None))
     return rows, steps
@@ -247,45 +363,72 @@ def roundtrip_windows(events):
     return out
 
 
-def merge(trace, records, include_actual_compute=False, actual_compute_only=False):
+def merge(trace, records, include_actual_compute=True, actual_compute_only=False, clock_alignment=None, compute_event="cpu_moe.compute"):
     if actual_compute_only and not include_actual_compute:
         raise ValueError('actual_compute_only requires include_actual_compute')
     events = trace if isinstance(trace, list) else trace['traceEvents']
-    stamps = [(float(e['ts']), float(e['ts']) + float(e.get('dur', 0))) for e in events if 'ts' in e]
-    if not stamps:
+    records = [dict(r) for r in records if r.get("event") in
+               (compute_event, "cpu_moe.trace_flush", "cpu_moe.native_dma_submit")
+               or (r.get("event") == "cpu_moe.lifecycle" and r.get("phase", "").startswith("demand_transfers_"))]
+    clock_info = prepare_clock_alignment(events, records, clock_alignment, compute_event)
+    low = high = None
+    for event in events:
+        if "ts" in event:
+            start = Decimal(str(event["ts"]))
+            end = start + Decimal(str(event.get("dur", 0)))
+            low = min(low, start) if low is not None else start
+            high = max(high, end) if high is not None else end
+    if low is None:
         raise ValueError('Ascend trace has no timestamped events')
-    low, high = min(a for a, _ in stamps), max(b for _, b in stamps)
     analysis_pids = {e['pid'] for e in events if e.get('ph') == 'M' and e.get('name') == 'process_name'
                      and e.get('args', {}).get('name') == 'Overlap Analysis'}
     compute = [e for e in events if e.get('ph') == 'X' and e.get('name') == 'Computing' and e.get('pid') in analysis_pids]
     if not compute:
         compute = [e for e in events if e.get('ph') == 'X' and e.get('args', {}).get('Task Type') in
                    {'AI_CORE', 'AI_VECTOR_CORE', 'MIX_AIC', 'MIX_AIV', 'AIV', 'AIC'}]
-    intervals = union((float(e['ts']), float(e['ts']) + float(e.get('dur', 0))) for e in compute)
+    # Subtract the trace origin before converting to float for interval statistics.
+    def relative(ts):
+        return float(Decimal(str(ts)) - low)
+
+    intervals = union((relative(e['ts']), relative(e['ts']) + float(e.get('dur', 0)))
+                      for e in compute) if clock_info else []
     ends = [b for _, b in intervals]
-    windows = roundtrip_windows(events)
+    windows = roundtrip_windows(events) if clock_info else []
     flushes, placed = {}, []
     actual = []
+    samples = []
+    counts = demand_transfer_counts(records)
     unmatched = 0
     clipped = truncated = 0
     for r in records:
         if r.get('event') == 'cpu_moe.trace_flush':
             flushes[r['pid']] = r
             continue
-        if r.get('event') != 'cpu_moe.compute':
+        if r.get('event') != compute_event:
             continue
-        a = int(r['wall_ns']) / 1000
-        dur = int(r['duration_ns']) / 1000
-        b = a + dur
-        if b <= low or a >= high or dur < 0:
+        if r.get('_outside_alignment_window'):
             continue
-        if include_actual_compute:
-            actual.append((r, max(a, low), min(b, high)))
+        exact_a = Decimal(r["_aligned_ts_us"])
+        duration = Decimal(str(r["duration_ns"])) / 1000
+        exact_b = exact_a + duration
+        ca, cb = max(exact_a, low), min(exact_b, high)
+        if ca >= cb:
+            continue
+        r["transfer_count"] = transfer_count(r, counts)
+        actual.append((r, ca, cb))
+        start, end = relative(ca), relative(cb)
+        samples.append(dict(layer=int(r["layer"]), part=int(r["part"]), ts=start,
+                            ca=start, cb=end, expert_count=r["expert_count"], tokens=r.get("tokens"),
+                            compute_us=float(duration), ov=overlap(start, end, intervals, ends) if intervals else None))
+        clipped += int(ca != exact_a or cb != exact_b)
+        truncated += bool(r.get("expert_ids_truncated"))
+        a, b, dur = float(exact_a), float(exact_b), float(duration)
         # Submission only queues asynchronous work. The CPU worker may start
         # after the submit callback has returned, including during the join.
         # Require containment before this pair's join completion, and retain
         # the unique-match check instead of guessing a nearest callback.
-        matches = [w for w in windows if w['submit_start'] <= a
+        native_task = (r.get('pid'), r.get('task_id')) in counts
+        matches = [w for w in windows if not native_task and w['submit_start'] <= a
                    and b <= w['join_end'] and b >= w['submit_start']]
         if len(matches) != 1:
             unmatched += 1
@@ -294,11 +437,9 @@ def merge(trace, records, include_actual_compute=False, actual_compute_only=Fals
         compute_a, compute_b, compute_dur = a, b, dur
         a, b = boundary['start'], boundary['end']
         dur = b - a
-        ca, cb = max(a, low), min(b, high)
-        clipped += int(ca != a or cb != b)
-        truncated += bool(r.get('expert_ids_truncated'))
+        ca, cb = max(a, float(low)), min(b, float(high))
         placed.append(dict(layer=int(r['layer']), part=int(r['part']), ts=a, dur=dur, ca=ca, cb=cb,
-                           ov=overlap(ca, cb, intervals, ends) if intervals else None,
+                           ov=overlap(relative(ca), relative(cb), intervals, ends) if intervals else None,
                            expert_count=r['expert_count'], tokens=r.get('tokens'), record=r, boundary=boundary, compute_us=compute_dur, compute_start=compute_a, compute_end=compute_b))
     placed.sort(key=lambda p: (p['ts'], p['part']))
 
@@ -313,7 +454,7 @@ def merge(trace, records, include_actual_compute=False, actual_compute_only=Fals
         for p in placed:
             p['track_pid'], p['track_tid'] = 2000000000 + int(p['record']['pid']), p['part']
 
-    output, groups = [], collections.defaultdict(list)
+    output, roundtrip_durations = [], collections.defaultdict(list)
     for p in placed:
         r, dur, ca, cb, ov = p['record'], p['dur'], p['ca'], p['cb'], p['ov']
         args = dict(r)
@@ -327,7 +468,7 @@ def merge(trace, records, include_actual_compute=False, actual_compute_only=Fals
                     note='Actual device input-copy start through output-copy completion; CPU compute is an inner interval')
         output.append(dict(name=cpu_span_name(r), cat='cpu_moe_roundtrip', ph='X',
                            pid=p['track_pid'], tid=p['track_tid'], ts=ca, dur=cb - ca, args=args))
-        groups[p['layer']].append((dur, r['expert_count'], cb - ca, ov))
+        roundtrip_durations[p['layer']].append(dur)
 
     if anchor is None:
         for tpid, ttid, part in sorted({(p['track_pid'], p['track_tid'], p['part']) for p in placed}):
@@ -341,25 +482,34 @@ def merge(trace, records, include_actual_compute=False, actual_compute_only=Fals
                                args=dict(name=f'CPU MoE / part {part}')))
         output.extend(reorder_threads(events, anchor, [tid_for[p] for p in parts], [lead_tid]))
 
+    samples.sort(key=lambda sample: (sample['ts'], sample['part']))
+    by_layer = collections.defaultdict(list)
+    for sample in samples:
+        by_layer[sample['layer']].append(sample)
     per_layer = {}
-    for layer, rows in sorted(groups.items()):
-        durations = sorted(r[0] for r in rows)
-        total, ov = sum(r[2] for r in rows), sum(r[3] or 0 for r in rows)
-        per_layer[str(layer)] = dict(layer_label=f'L{layer+1}', samples=len(rows),
-            mean_roundtrip_us=statistics.mean(durations), p50_roundtrip_us=statistics.median(durations),
-            mean_compute_us=statistics.mean(p['compute_us'] for p in placed if p['layer']==layer), p50_compute_us=statistics.median(p['compute_us'] for p in placed if p['layer']==layer),
-            p90_roundtrip_us=durations[min(len(durations)-1, int(.9*len(durations)))],
-            mean_cpu_experts=statistics.mean(r[1] for r in rows),
-            npu_compute_overlap_pct=100*ov/total if intervals and total else None)
-    # A sparse matched subset cannot represent complete decode steps.
-    steps, step_spans = (step_stats(placed, intervals, ends)
-                        if unmatched <= .1 * (len(placed) + unmatched) else ([], []))
-    summary = dict(cpu_spans=sum(len(v) for v in groups.values()), clipped_spans=clipped, unmatched_compute_spans=unmatched, interval_kind='npu_cpu_roundtrip',
+    for layer, rows in sorted(by_layer.items()):
+        durations = sorted(row['compute_us'] for row in rows)
+        roundtrips = sorted(roundtrip_durations[layer])
+        total = sum(row['cb'] - row['ca'] for row in rows)
+        per_layer[str(layer)] = dict(
+            layer_label=f'L{layer+1}', samples=len(rows), roundtrip_samples=len(roundtrips),
+            mean_roundtrip_us=statistics.mean(roundtrips) if roundtrips else None,
+            p50_roundtrip_us=statistics.median(roundtrips) if roundtrips else None,
+            p90_roundtrip_us=roundtrips[min(len(roundtrips)-1, int(.9*len(roundtrips)))] if roundtrips else None,
+            mean_compute_us=statistics.mean(durations), p50_compute_us=statistics.median(durations),
+            p90_compute_us=durations[min(len(durations)-1, int(.9*len(durations)))],
+            mean_cpu_experts=statistics.mean(row['expert_count'] for row in rows),
+            npu_compute_overlap_pct=100*sum(row['ov'] for row in rows)/total if intervals and total else None)
+    steps, step_spans = step_stats(samples, intervals, ends)
+    summary = dict(cpu_spans=len(samples), matched_roundtrip_spans=len(placed), clipped_spans=clipped,
+        unmatched_compute_spans=unmatched, interval_kind='cpu_actual_compute',
         truncated_expert_lists=truncated, layers=per_layer, steps=steps,
         cpu_track=dict(pid=anchor, host=anchor_name, lead_tid=lead_tid, kind='anchored')
-        if anchor is not None else dict(pids=sorted({p['track_pid'] for p in placed}), kind='detached'),
+        if anchor is not None else dict(pids=sorted({2100000000 + int(r['pid']) for r, _, _ in actual}), kind='detached'),
         writer_status=list(flushes.values()), npu_overlap_available=bool(intervals),
-        overlap_definition='Intersection of each NPU-CPU roundtrip interval with union of all NPU compute intervals; not hidden latency or guaranteed speedup')
+        overlap_definition='Intersection of each clock-aligned CPU compute interval with the union of NPU compute intervals')
+    time_basis = ('CPU RAW start mapped through paired profiler host markers; monotonic duration'
+                  if clock_info else 'Uncalibrated CPU realtime; CPU/NPU overlap unavailable')
     if include_actual_compute:
         # Default viewing can omit sparse roundtrip bars; validated boundary
         # details remain available on the corresponding actual CPU events.
@@ -377,13 +527,12 @@ def merge(trace, records, include_actual_compute=False, actual_compute_only=Fals
             if id(r) in boundaries:
                 args['device_boundary'] = boundaries[id(r)]
             args.update(cpu_compute_us=int(r['duration_ns']) / 1000,
-                        clipped_to_profile_window=(a != int(r['wall_ns'])/1000
-                            or b != (int(r['wall_ns'])+int(r['duration_ns']))/1000),
-                        note='Actual CPU CLOCK_REALTIME start and CLOCK_MONOTONIC duration; '
-                             'not shifted to device callback timestamps')
+                        clipped_to_profile_window=(a != Decimal(r['_aligned_ts_us'])
+                            or b != Decimal(r['_aligned_ts_us'])+Decimal(r['duration_ns'])/1000),
+                        note=time_basis)
             output.append(dict(ph='X', name=cpu_span_name(r),
                                cat='cpu_moe_actual_compute', pid=pid, tid=tid,
-                               ts=a, dur=b-a, args=args))
+                               ts=str(a), dur=str(b-a), args=args))
         if anchor is not None:
             for part in actual_parts:
                 output.append(dict(ph='M',name='thread_name',pid=anchor,tid=actual_tids[part],
@@ -398,7 +547,7 @@ def merge(trace, records, include_actual_compute=False, actual_compute_only=Fals
                                dict(ph='M',name='thread_name',pid=pid,tid=part,args=dict(name=f'CPU MoE actual compute / part {part}'))])
         summary['actual_compute_spans'] = len(actual)
         summary['roundtrip_track_included'] = not actual_compute_only
-        summary['actual_compute_time_basis'] = 'CPU realtime start plus monotonic duration, without device clock alignment'
+        summary['actual_compute_time_basis'] = time_basis
     if steps:
         # Zoom on a few layer cycles rather than the whole step: at one bin per
         # step the CPU spans alias into noise instead of showing the alternation.
@@ -412,19 +561,24 @@ def merge(trace, records, include_actual_compute=False, actual_compute_only=Fals
                                     layer_span=f"L{zoom[0]['layer']+1}-L{zoom[-1]['layer']+1}",
                                     lines=lines)
     result = list(events) + output if isinstance(trace, list) else dict(trace, traceEvents=list(events)+output)
+    window_spans = actual + [(p['record'], p['ca'], p['cb']) for p in placed]
+    result, summary['export_window'] = crop_to_cpu_window(result, window_spans)
+    summary['clock_alignment'] = clock_info
+    summary['compute_event'] = compute_event
+    summary['cpu_records_outside_clock_window'] = sum(bool(r.get('_outside_alignment_window')) for r in records)
     return result, summary
 
 
 def render_report(summary):
     def num(v, w=7, p=2):
         return f"{'-':>{w}}" if v is None else f"{v:>{w}.{p}f}"
-    out = ['CPU MoE roundtrip vs NPU compute', '=' * 88]
+    out = ['CPU MoE compute vs NPU compute', '=' * 88]
     track = summary['cpu_track']
     out.append(f"CPU spans        : {summary['cpu_spans']} "
                f"(clipped {summary['clipped_spans']}, truncated expert lists {summary['truncated_expert_lists']})")
     out.append(f"unmatched        : {summary['unmatched_compute_spans']} CPU records lack a unique validated roundtrip")
     if 'actual_compute_spans' in summary:
-        out.append(f"actual CPU spans : {summary['actual_compute_spans']} on a separate raw CPU clock track")
+        out.append(f"actual CPU spans : {summary['actual_compute_spans']} ({summary['actual_compute_time_basis']})")
     out.append(f"CPU track        : " + (
         f"in {track['host']} (pid {track['pid']}), directly above device track {track['lead_tid']}"
         if track['kind'] == 'anchored'
@@ -434,28 +588,27 @@ def render_report(summary):
     out.append(f"overlap basis    : {summary['overlap_definition']}")
     out.append('')
     if not summary['steps']:
-        out.append('No complete decode-step table: insufficient matched coverage or repeating layers.')
-        out.append('Per-layer totals are still in the statistics JSON.')
-        return '\n'.join(out) + '\n'
-    out.append('Per decode step (step = one pass over the layer stack, split on layer-index wrap)')
-    out.append('')
-    out.append(f"{'#':>3} {'start_ms':>9} {'span_ms':>8} {'layers':>7} {'experts':>8} {'cpu_ms':>7} "
-               f"{'npu_ms':>7} {'ovl_ms':>7} {'exposed':>8} {'masked%':>8} {'tok/s':>7}")
-    out.append('-' * 88)
-    for s in summary['steps']:
-        out.append(f"{s['step_index']:>3} {s['start_ms']:>9.2f} {s['span_ms']:>8.2f} {s['layers']:>7} "
-                   f"{s['experts_sum']:>8} {num(s['cpu_ms'])} {num(s['npu_busy_ms'])} {num(s['overlap_ms'])} "
-                   f"{num(s['exposed_ms'], 8)} {num(s['masked_pct'], 8, 1)} {num(s['tok_per_s'])}")
-    steady = [s for s in summary['steps'] if s['masked_pct'] is not None][1:]
-    if steady:
+        out.append('Insufficient repeating layers to infer decode steps.')
+    else:
+        out.append('Per decode step (step = one pass over the layer stack, split on layer-index wrap)')
         out.append('')
-        out.append(f"steady steps     : {len(steady)} (first step dropped as warmup)")
-        for key, label, unit in (('span_ms', 'step', 'ms'), ('cpu_ms', 'CPU MoE', 'ms'),
-                                 ('npu_busy_ms', 'NPU compute', 'ms'), ('exposed_ms', 'CPU exposed', 'ms'),
-                                 ('masked_pct', 'masked', '%')):
-            vals = [s[key] for s in steady if s[key] is not None]
-            if vals:
-                out.append(f"  mean {label:<12}= {statistics.mean(vals):>8.2f} {unit}")
+        out.append(f"{'#':>3} {'start_ms':>9} {'span_ms':>8} {'layers':>7} {'experts':>8} {'cpu_ms':>7} "
+                   f"{'npu_ms':>7} {'ovl_ms':>7} {'exposed':>8} {'masked%':>8} {'tok/s':>7}")
+        out.append('-' * 88)
+        for s in summary['steps']:
+            out.append(f"{s['step_index']:>3} {s['start_ms']:>9.2f} {s['span_ms']:>8.2f} {s['layers']:>7} "
+                       f"{s['experts_sum']:>8} {num(s['cpu_ms'])} {num(s['npu_busy_ms'])} {num(s['overlap_ms'])} "
+                       f"{num(s['exposed_ms'], 8)} {num(s['masked_pct'], 8, 1)} {num(s['tok_per_s'])}")
+        steady = [s for s in summary['steps'][1:] if s['masked_pct'] is not None]
+        if steady:
+            out.append('')
+            out.append(f"steady steps     : {len(steady)} (first step dropped as warmup)")
+            for key, label, unit in (('span_ms', 'step', 'ms'), ('cpu_ms', 'CPU MoE', 'ms'),
+                                     ('npu_busy_ms', 'NPU compute', 'ms'), ('exposed_ms', 'CPU exposed', 'ms'),
+                                     ('masked_pct', 'masked', '%')):
+                vals = [s[key] for s in steady if s[key] is not None]
+                if vals:
+                    out.append(f"  mean {label:<12}= {statistics.mean(vals):>8.2f} {unit}")
     if summary.get('strip'):
         st = summary['strip']
         out.append('')
@@ -476,7 +629,7 @@ def render_report(summary):
     for layer in sorted(summary['layers'], key=int):
         v = summary['layers'][layer]
         out.append(f"{v['layer_label']:>7} {v['samples']:>4} {v['mean_cpu_experts']:>9.2f} "
-                   f"{v['mean_roundtrip_us']:>9.1f} {v['p50_roundtrip_us']:>9.1f} {v['p90_roundtrip_us']:>9.1f} "
+                   f"{v['mean_compute_us']:>9.1f} {v['p50_compute_us']:>9.1f} {v['p90_compute_us']:>9.1f} "
                    f"{num(v['npu_compute_overlap_pct'], 7, 1)}")
     return '\n'.join(out) + '\n'
 
@@ -484,11 +637,12 @@ def render_report(summary):
 def read_records(paths):
     for path in paths:
         with path.open(encoding='utf8') as f:
-            for line in f:
-                try:
-                    yield json.loads(line)
-                except json.JSONDecodeError:
-                    continue  # an unfinished final line from a live writer
+            for line_no, line in enumerate(f, 1):
+                if line.strip():
+                    try:
+                        yield json.loads(line)
+                    except json.JSONDecodeError as exc:
+                        raise ValueError(f"{path}:{line_no}: incomplete or invalid JSONL") from exc
 
 
 def main():
@@ -496,26 +650,42 @@ def main():
     parser.add_argument('ascend_trace', type=Path)
     parser.add_argument('cpu_trace', type=Path, nargs='+')
     parser.add_argument('--out', required=True, type=Path)
+    parser.add_argument('--compute-event', choices=['cpu_moe.compute', 'cpu_moe.compute_total'], default='cpu_moe.compute', help='select part compute or patched full CPU backend compute, never sum them')
+    parser.add_argument('--clock-alignment', type=Path, help='JSONL paired host profiler marker records from clock_anchor_helper.py')
     parser.add_argument('--stats', type=Path)
     parser.add_argument('--report', type=Path, help='human-readable masking report')
     parser.add_argument('--include-actual-compute', action='store_true',
-                        help='also retain all in-window raw CPU spans on a separate track')
+                        help='legacy flag; actual compute spans are included by default')
     parser.add_argument('--actual-compute-only', action='store_true',
                         help='display just the actual CPU track; retain matched boundary arguments')
     args = parser.parse_args()
-    protected = {args.ascend_trace.resolve(), *(p.resolve() for p in args.cpu_trace)}
+    records = read_records(args.cpu_trace)
+    if args.clock_alignment:
+        anchor_paths = [args.clock_alignment]
+    else:
+        pids = {r['pid'] for r in read_records(args.cpu_trace) if r.get('event') == args.compute_event}
+        dirs = {p.resolve().parent for p in args.cpu_trace}
+        anchor_paths = sorted({d / f'cpu_clock_anchors_{pid}.jsonl' for d in dirs for pid in pids
+                               if (d / f'cpu_clock_anchors_{pid}.jsonl').is_file()})
+    protected = {p.resolve() for p in [args.ascend_trace, *anchor_paths, *args.cpu_trace]}
     if args.out.resolve() in protected:
         parser.error('output must differ from all inputs')
     for extra in (args.stats, args.report):
         if extra and extra.resolve() in protected | {args.out.resolve()}:
             parser.error(f'{extra.name} must differ from all inputs and the merged trace')
+    if args.stats and args.report and args.stats.resolve() == args.report.resolve():
+        parser.error("stats and report must have distinct paths")
     trace = json.loads(args.ascend_trace.read_text(encoding='utf8'))
-    if args.actual_compute_only and not args.include_actual_compute:
-        parser.error('--actual-compute-only requires --include-actual-compute')
-    merged, summary = merge(trace, read_records(args.cpu_trace), args.include_actual_compute,
-                            args.actual_compute_only)
-    if not summary['cpu_spans'] and not summary.get('actual_compute_spans'):
-        parser.exit(2, 'ERROR: zero CPU roundtrip spans matched; no merged output written. unmatched_compute_spans=' + str(summary['unmatched_compute_spans']) + '\n')
+    if not anchor_paths:
+        has_markers = any(e.get('name', '').startswith('CPU_MOE_CLOCK_ANCHOR_')
+                          for e in (trace if isinstance(trace, list) else trace['traceEvents']))
+        if has_markers:
+            parser.error('capture contains clock markers; supply the matching --clock-alignment JSONL')
+        print('WARNING: no clock anchors; using CPU realtime for legacy display only.')
+    merged, summary = merge(trace, records, True, args.actual_compute_only,
+                            read_records(anchor_paths) if anchor_paths else None, args.compute_event)
+    if not summary['actual_compute_spans']:
+        parser.exit(2, 'ERROR: no in-window CPU compute spans; no merged output written.\n')
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(merged, separators=(',', ':')), encoding='utf8')
     if args.report:
@@ -527,15 +697,13 @@ def main():
         args.stats.write_text(json.dumps(summary, indent=2), encoding='utf8')
     written = [f"cpu spans   {summary['cpu_spans']} -> {args.out}"]
     if 'actual_compute_spans' in summary:
-        written.append(f"actual CPU  {summary['actual_compute_spans']} (raw CPU clock track)")
+        written.append(f"actual CPU  {summary['actual_compute_spans']} ({summary['actual_compute_time_basis']})")
     for label, path in (('report', args.report), ('stats', args.stats)):
         if path:
             written.append(f"{label:<11} {path}")
     print('\n'.join(written))
     if not args.stats:
         print(json.dumps(summary, indent=2))  # no file holds it, so show it here
-    if not summary['cpu_spans']:
-        print('ERROR: no CPU roundtrip spans matched. Check unmatched_compute_spans and hardware communication pattern.')
     if any(r.get('dropped', 0) for r in summary['writer_status']):
         print('WARNING: bounded CPU trace queue dropped samples; inspect writer_status.')
     if not summary['steps']:

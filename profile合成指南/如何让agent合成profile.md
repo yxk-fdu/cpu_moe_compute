@@ -25,10 +25,10 @@
 
 【2. 识别CPU实际计算记录】
 常见计算记录字段如下（数值仅示意，不是本次数据）：
-{"event":"cpu_moe.compute","pid":123,"tid":456,"layer":0,"part":0,"task_id":7,"mono_raw_ns":1000000000,"duration_ns":90000,"expert_count":1,"expert_route_count":1,"transfer_count":0}
+{"event":"cpu_moe.compute","pid":123,"tid":456,"layer":0,"part":0,"task_id":7,"mono_raw_ns":1000000000,"duration_ns":90000,"expert_count":1,"expert_route_count":1}
 - event=cpu_moe.compute 表示实际CPU专家forward区间，开始时钟为CLOCK_MONOTONIC_RAW纳秒字段mono_raw_ns，duration_ns为记录的计算持续纳秒；不要拿Python submit到sync的等待时间冒充实际计算。
 - 也可能有 cpu_moe.compute_total，表示更外层的计算/归并边界。先确认字段和含义，只选一种主要计算边界，不能把total和part相加。多个part可分轨显示，不能把并行part时长总和称为层延迟。
-- layer通常从0开始，显示层号可加1；先核对实际日志约定。E=expert_count（唯一CPU专家数），C=expert_route_count（expert-token路由工作量），T=transfer_count（本层实际按需迁入专家数）。标签使用 L<层号>_E<E>_C<C>_T<T>。
+- layer通常从0开始，显示层号可加1；先核对实际日志约定。E=expert_count（唯一CPU专家数），C=expert_route_count（expert-token路由工作量），T 取同 PID、同 task_id 的 demand_transfers_N，可用按需 DMA 记录校验，缺失显示 unknown。标签使用 L<层号>_E<E>_C<C>_T<T>。
 - 缺C或T时写unknown，不能默认0。一个专家处理两个token是两份C，仍可能只搬一次权重；一个专家的多次权重/scale memcpy也不能计成多个专家。预取数量与按需T计数分开。
 - 只按实际存在、字段含义明确的记录生成区间，不因专家数为0就推测没有其他调度开销。
 
@@ -38,7 +38,7 @@ NPU导出的Chrome trace通常以微秒为单位，并已由Ascend导出器映�
 {"pid":123,"tag":"start","marker_name":"CPU_MOE_CLOCK_ANCHOR_123_abc","before_raw_ns":1000000000,"after_enter_raw_ns":1000002000}
 原始trace中对应事件：
 {"ph":"X","name":"CPU_MOE_CLOCK_ANCHOR_123_abc","pid":123,"tid":456,"ts":"1800000000000000.0","dur":1}
-- 每个marker_name必须在trace中唯一匹配；before/after来自CLOCK_MONOTONIC_RAW，after不得小于before。相同PID至少需要两个不同时间的有效锚点，且应包围要导出的CPU区间。
+- 仅选当前trace里的起止marker，忽略同PID追加文件中的其他采集；本次marker_name必须在trace中唯一匹配；before/after来自CLOCK_MONOTONIC_RAW，after不得小于before。相同PID至少需要两个不同时间的有效锚点，且应包围要导出的CPU区间。
 - 读JSON时使用parse_float=Decimal，避免小数先被float舍入；全程用Decimal(str(value))处理时钟。每个锚点原始时间 x=(before_raw_ns+after_enter_raw_ns)/2，目标时间 y=该marker的ts（微秒）。以最早/最晚锚点建立线性映射：
   a=(y_last-y_first)/(x_last-x_first)
   map_raw_ns(x)=y_first+(x-x_first)*a

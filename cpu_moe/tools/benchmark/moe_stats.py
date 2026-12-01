@@ -103,7 +103,18 @@ def hit_statistics(path):
 
 
 def cpu_statistics(paths, tokens, since, until):
-    # Streaming scan: memory use is proportional to observed layer-count values.
+    # Only CPU log reports share code with the trace merger.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from merge_cpu_compute_trace import demand_transfer_counts, transfer_count
+
+    # Keep decisions only. Writer flush order can place a decision after its span.
+    def decisions():
+        for path in paths:
+            with open(path, encoding='utf8') as stream:
+                for line in stream:
+                    if 'demand_transfers_' in line or 'cpu_moe.native_dma_submit' in line:
+                        yield json.loads(line)
+    counts = demand_transfer_counts(decisions())
     hist = collections.Counter()
     transfers = routes = count = missing_t = missing_r = truncated = 0
     layers = collections.Counter()
@@ -131,9 +142,12 @@ def cpu_statistics(paths, tokens, since, until):
                 count += 1
                 layers[row['layer']] += 1
                 hist[row['expert_count']] += 1
-                transfers += row.get('transfer_count', 0)
+                selected = transfer_count(row, counts)
+                if selected is None:
+                    missing_t += 1
+                else:
+                    transfers += selected
                 routes += row.get('expert_route_count', 0)
-                missing_t += 'transfer_count' not in row
                 missing_r += 'expert_route_count' not in row
                 truncated += bool(row.get('expert_ids_truncated'))
     def quantile(q):

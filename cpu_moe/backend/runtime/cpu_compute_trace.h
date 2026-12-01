@@ -23,7 +23,6 @@ inline uint64_t now(clockid_t id) {
 }
 struct Record {
   uint64_t wall_ns = 0, duration_ns = 0, coordinator_cpu_ns = 0;
-  int transfer_count = 0;
   int layer = 0, part = 0, tokens = 0, count = 0, tid = 0;
   uint64_t task_id = 0, mono_ns = 0, raw_ns = 0;
   uint64_t thread_cpu_ns=0, trace_mutex_wait_ns=0;
@@ -71,10 +70,10 @@ class Writer {
           ++written_; continue;
         }
         fprintf(file_, "");
-        fprintf(file_, "{\"event\":\"cpu_moe.compute\",\"pid\":%d,\"tid\":%d,\"layer\":%d,\"part\":%d,\"tokens\":%d,\"wall_ns\":%llu,\"duration_ns\":%llu,\"mono_raw_ns\":%llu,\"coordinator_cpu_ns\":%llu,\"task_id\":%llu,\"transfer_count\":%d,\"expert_count\":%d,\"expert_route_count\":%llu,\"expert_ids_truncated\":%s,\"expert_ids\":[",
+        fprintf(file_, "{\"event\":\"cpu_moe.compute\",\"pid\":%d,\"tid\":%d,\"layer\":%d,\"part\":%d,\"tokens\":%d,\"wall_ns\":%llu,\"duration_ns\":%llu,\"mono_raw_ns\":%llu,\"coordinator_cpu_ns\":%llu,\"task_id\":%llu,\"expert_count\":%d,\"expert_route_count\":%llu,\"expert_ids_truncated\":%s,\"expert_ids\":[",
             int(getpid()), r.tid, r.layer, r.part, r.tokens,
             (unsigned long long)r.wall_ns, (unsigned long long)r.duration_ns, (unsigned long long)r.raw_ns,
-            (unsigned long long)r.coordinator_cpu_ns, (unsigned long long)r.task_id, r.transfer_count, r.count, (unsigned long long)r.expert_route_count, r.truncated ? "true" : "false");
+            (unsigned long long)r.coordinator_cpu_ns, (unsigned long long)r.task_id, r.count, (unsigned long long)r.expert_route_count, r.truncated ? "true" : "false");
         for (int j = 0; j < r.count; ++j) fprintf(file_, "%s%lld", j ? "," : "", (long long)r.experts[j]);
         fprintf(file_, "]}\n"); ++written_;
       }
@@ -151,12 +150,6 @@ class Span {
     writer_ = &w; record_.task_id=context.id; mark("compute_begin"); record_.layer = layer; record_.part = part; record_.tokens = tokens;
     record_.tid = int(syscall(SYS_gettid));
     for (int64_t i = 0; i < int64_t(tokens) * k; ++i) {
-      // NPU encodes the layer-wide admission count as -1-T on skipped routes.
-      // It may be repeated on many routes; decode the maximum, never sum it.
-      if (ids[i] < -1) {
-        const int count = static_cast<int>(-1 - ids[i]);
-        if (count > record_.transfer_count) record_.transfer_count = count;
-      }
       if (skip(ids[i])) continue;
       ++record_.expert_route_count;
       bool seen = false;
