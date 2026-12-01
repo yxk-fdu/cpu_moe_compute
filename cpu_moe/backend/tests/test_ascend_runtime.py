@@ -3,7 +3,8 @@ from unittest.mock import Mock
 
 import pytest
 import torch
-from kt_kernel.ascend.runtime import CpuExpertExecution, NativeWeightPlan
+from cpu_moe_compute.execution.layer import CpuExpertExecution
+from cpu_moe_compute.transfer.weights import NativeWeightPlan
 
 
 class Prepared:
@@ -63,7 +64,8 @@ def test_route_split_uses_mapping_published_after_dma(rows):
 def test_lrc_only_observes_demand():
     from types import SimpleNamespace
 
-    from kt_kernel.ascend import CpuMoeRuntime, _dispatch
+    from cpu_moe_compute import _dispatch
+    from cpu_moe_compute.runtime import CpuMoeRuntime
 
     runtime = CpuMoeRuntime.__new__(CpuMoeRuntime)
     runtime.config = SimpleNamespace(lrc_enabled=False, prefetch_enabled=False)
@@ -80,7 +82,7 @@ def test_lrc_only_observes_demand():
 
 
 def test_predictor_forwards_hash_ids_and_uses_target_router():
-    from kt_kernel.ascend.prefetch import NextRouter
+    from cpu_moe_compute.policy.prefetch import NextRouter
 
     gate, select = Mock(), Mock()
     predict = NextRouter(gate, select)
@@ -94,7 +96,7 @@ def test_predictor_forwards_hash_ids_and_uses_target_router():
 def test_diagnostics_flush_and_reopen(tmp_path):
     import json
 
-    from kt_kernel import kt_kernel_ext as ext
+    from cpu_moe_compute import _kernels as ext
 
     previous = ext.lifecycle_enabled()
     try:
@@ -117,7 +119,7 @@ def test_diagnostics_flush_and_reopen(tmp_path):
 def test_prefetch_sites_reuse_eager_and_keep_separate_capture_counters(monkeypatch):
     from types import SimpleNamespace
 
-    from kt_kernel.ascend.prefetch import NextLayerPrefetch
+    from cpu_moe_compute.policy.prefetch import NextLayerPrefetch
 
     prefetch = NextLayerPrefetch.__new__(NextLayerPrefetch)
     prefetch.eager = None
@@ -135,3 +137,39 @@ def test_prefetch_sites_reuse_eager_and_keep_separate_capture_counters(monkeypat
     assert site.publish.call_args.args[0].tolist() == [[2], [-1]]
     with pytest.raises(RuntimeError, match="capacity"):
         prefetch.submit(None, torch.tensor([True, True]))
+
+
+def test_0928_compatibility_shares_native_module_and_buffers():
+    from cpu_moe_compute import _kernels
+    from cpu_moe_compute.execution.buffers import ExpertBuffers
+    from cpu_moe_compute.execution.nz_experts import NZMoEWrapper
+    from kt_kernel import kt_kernel_ext
+    from kt_kernel.experts_base import KExpertsCPUBuffer
+    from kt_kernel.utils.nz_mxfp4 import NZMoEWrapper as LegacyWrapper
+
+    assert kt_kernel_ext is _kernels
+    assert KExpertsCPUBuffer is ExpertBuffers
+    assert LegacyWrapper is NZMoEWrapper
+
+
+def test_dispatch_trace_closes_cpu_and_dma_logs(tmp_path):
+    import json
+
+    from cpu_moe_compute import _kernels
+    from cpu_moe_compute.diagnostics.trace import DispatchTrace
+
+    engine = Mock()
+    engine.dma_timings.return_value = [{"channel": 1}, {"written": 1}]
+    previous = _kernels.lifecycle_enabled()
+    trace = DispatchTrace(engine, tmp_path)
+    try:
+        assert _kernels.lifecycle_enabled()
+        _kernels.lifecycle_begin(1)
+    finally:
+        trace.close()
+    assert _kernels.lifecycle_enabled() == previous
+    assert [call.args for call in engine.set_dma_capture.call_args_list] == [(True,), (False,)]
+    (dma_file,) = tmp_path.glob("cpu_native_dma_submit_*.jsonl")
+    rows = [json.loads(line) for line in dma_file.read_text().splitlines()]
+    assert [row["event"] for row in rows] == ["cpu_moe.native_dma_submit", "cpu_moe.native_dma_flush"]
+    assert rows[0]["reference_mono_ns"] == rows[1]["reference_mono_ns"]

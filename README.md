@@ -22,7 +22,7 @@ Model Runner V2 接入见 [vllm-ascend 主线 PR #23993](https://github.com/vllm
 
 ### 共享 NZ 配对
 
-使用配套的 vLLM 0.30.0、vLLM-Ascend 源码和本仓库源码。为目标架构编译 kt-kernel，确认原生扩展导出 `NZMOE`、派发 ABI 和线程池拓扑预检接口。
+使用配套的 vLLM 0.30.0、vLLM-Ascend 源码和本仓库源码。为目标架构构建 cpu-moe-compute，确认原生扩展导出 `NZMOE`、派发 ABI 和线程池拓扑预检接口。
 
 加载模型原有的 MXFP4 checkpoint 时，Ascend 生成 NZ 权重和 scale，CPU 后端与 NPU DMA 读取同一批缓冲区。配置 `cpu_moe.enabled=true` 会给所有符合条件的 MoE 层挂上 CPU 后端。计算线程与共享权重使用同一 NUMA 节点。构建和启动流程见 [脚本设定指南](部署指南及参考脚本/脚本设定指南.md)。
 

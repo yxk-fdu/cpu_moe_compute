@@ -1,8 +1,8 @@
-"""Run with KT_BUILD on PYTHONPATH: python cpu_moe/backend/tests/test_nz.py."""
+"""Run with CPU_MOE_BUILD on PYTHONPATH: python cpu_moe/backend/tests/test_nz.py."""
 import ctypes as C
 import unittest
 
-from kt_kernel import kt_kernel_ext as ext
+from cpu_moe_compute import _kernels as ext
 
 
 class NZPackageTest(unittest.TestCase):

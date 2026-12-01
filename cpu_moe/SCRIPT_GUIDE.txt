@@ -13,5 +13,5 @@ CPU MoE 脚本入口
   merge_cpu_compute_trace.py 合成同次Ascend trace和CPU日志
   docs/HYBRID_MOE_INTERFACE.md            CPU/NPU混合接口说明
 
-共享 NZ 运行时源码在 backend/kt_kernel，由 backend/build.sh 打包为 kt_kernel。
+共享 NZ 运行时源码在 backend/cpu_moe_compute，构建后用 cpu_moe_compute 导入；0928 通过 compat/kt_kernel 转接。
 合成 profile 时，向 merge_cpu_compute_trace.py 显式传入同次运行的 trace 和 CPU 日志；校时锚点可用 --clock-alignment 显式传入。

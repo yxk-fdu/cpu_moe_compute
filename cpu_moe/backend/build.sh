@@ -12,5 +12,5 @@ cmake -S "$src" -B "$build/cmake" -DCMAKE_BUILD_TYPE=Release \
     -DPython_EXECUTABLE="$(command -v "$python_bin")" "${args[@]}"
 cmake --build "$build/cmake" --parallel "${CPUINFER_PARALLEL:-4}"
 cmake --install "$build/cmake" --prefix "$build/package"
-(cd "$build" && PYTHONPATH="$build/package" "$python_bin" -c 'from kt_kernel import kt_kernel_ext as e; assert e.moe.NZMOE and e.native_dispatch_api() and e.native_cpu_handle and e.available_worker_pool_cpus and hasattr(e.WorkerPoolConfig(), "subpool_cpus")')
-echo "KT_BUILD=$build/package"
+(cd "$build" && PYTHONPATH="$build/package" "$python_bin" -c 'from cpu_moe_compute import _kernels as e; assert e.moe.NZMOE and e.native_dispatch_api() and e.native_cpu_handle and e.available_worker_pool_cpus and hasattr(e.WorkerPoolConfig(), "subpool_cpus")')
+echo "CPU_MOE_BUILD=$build/package"

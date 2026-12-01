@@ -38,7 +38,7 @@ python3 merge_cpu_compute_trace.py "$TRACE" "$CPU_LOG" \
 
 ## 当前 NZ 计算区间
 
-`cpu_moe/backend/nz/moe.hpp` 的 `MoE::forward` 创建 `kt::cpu_trace::Span`。它从 CPU 读取有效 token 数后开始，到 CPU 输出写完为止，包括按路由归并。队列等待、完成通知和 NPU 侧合并位于区间外。
+`cpu_moe/backend/csrc/compute/moe.hpp` 的 `MoE::forward` 创建 `kt::cpu_trace::Span`。它从 CPU 读取有效 token 数后开始，到 CPU 输出写完为止，包括按路由归并。队列等待、完成通知和 NPU 侧合并位于区间外。
 
 ## 可审查的当前 profiler 接入补丁
 
