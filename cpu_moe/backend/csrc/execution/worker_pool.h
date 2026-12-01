@@ -24,7 +24,7 @@
 #include <cstdint>
 #include <vector>
 
-// Enable with -DPROFILE_BALANCE when building kt-kernel.
+// Enable with -DPROFILE_BALANCE when building cpu-moe-compute.
 // #define PROFILE_BALANCE
 
 inline void set_to_numa(int this_numa) {

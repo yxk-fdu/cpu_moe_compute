@@ -143,10 +143,10 @@ class HybridExpertExecutor:
         graph_transfer = None
         graph_capture = False
         if topk_ids.device.type == "npu":
-            from vllm_ascend.expert_offload.cpu_backend.kt_kernel_backend import _graph_capture_active
+            from vllm_ascend.expert_offload.cpu_backend.expert_backend import _graph_capture_active
             graph_capture = _graph_capture_active()
         if weight_transfer is not None:
-            from vllm_ascend.expert_offload.cpu_backend.kt_kernel_backend import _graph_capture_active
+            from vllm_ascend.expert_offload.cpu_backend.expert_backend import _graph_capture_active
 
             if getattr(weight_transfer, "device_owned", False):
                 transfer_task = weight_transfer.prepare(topk_ids, log2phy, topk_weights)

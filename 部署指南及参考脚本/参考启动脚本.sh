@@ -19,7 +19,6 @@ if ! python -c 'import acl' >/dev/null 2>&1; then
     set -u
 fi
 export ASCEND_RT_VISIBLE_DEVICES="$NPU"
-CPU_MOE_BUILD=${CPU_MOE_BUILD:-${KT_BUILD:-}}
 export PYTHONPATH="${CPU_MOE_BUILD:+$CPU_MOE_BUILD:}$ASCEND_REPO/csrc/lrc_policy:$ASCEND_REPO:${PYTHONPATH:-}"
 export ASCEND_CUSTOM_OPP_PATH="$ASCEND_REPO/vllm_ascend/_cann_ops_custom/vendors/custom_transformer:${ASCEND_CUSTOM_OPP_PATH:-}"
 export LD_LIBRARY_PATH="$ASCEND_REPO/vllm_ascend/_cann_ops_custom/vendors/custom_transformer/op_api/lib:${LD_LIBRARY_PATH:-}"
@@ -49,12 +48,7 @@ if os.environ['PREFETCH'] not in ('0','1'): raise SystemExit('PREFETCH must be 0
 if os.environ['DSPARK'] not in ('0','7'): raise SystemExit('This launcher supports measured DSPARK=0 or 7')
 if int(os.environ['BS'])*(int(os.environ['DSPARK'])+1)>48:
     raise SystemExit('Requested batch exceeds the configured CPU MoE token capacity 48')
-try:
-    from cpu_moe_compute import _kernels as kernels
-except ModuleNotFoundError as error:
-    if error.name != "cpu_moe_compute":
-        raise
-    from kt_kernel import kt_kernel_ext as kernels
+from cpu_moe_compute import _kernels as kernels
 if not hasattr(kernels.moe, 'NZMOE'):
     raise SystemExit('CPU MoE backend lacks NZMOE; rebuild the shared NZ package')
 for name in ('native_dispatch_api','native_cpu_handle','available_worker_pool_cpus'):

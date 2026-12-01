@@ -46,11 +46,7 @@ endif()
 
 install(TARGETS _kernels LIBRARY DESTINATION cpu_moe_compute)
 install(DIRECTORY cpu_moe_compute/ DESTINATION cpu_moe_compute FILES_MATCHING PATTERN "*.py")
-install(FILES csrc/dispatch/kt_dispatch_api.h DESTINATION cpu_moe_compute/include)
-
-# Keep published 0928 imports and its dispatch ABI available during migration.
-install(DIRECTORY compat/kt_kernel/ DESTINATION kt_kernel FILES_MATCHING PATTERN "*.py")
-install(FILES csrc/dispatch/kt_dispatch_api.h DESTINATION kt_kernel/include)
+install(FILES csrc/dispatch/cpu_moe_dispatch_api.h DESTINATION cpu_moe_compute/include)
 
 option(CPU_MOE_BUILD_ASCEND "Build Ascend dispatch, stream waits and mapped combine" OFF)
 if(CPU_MOE_BUILD_ASCEND)

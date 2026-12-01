@@ -52,7 +52,7 @@ class NZPackageTest(unittest.TestCase):
         get_pointer.argtypes = [C.py_object, C.c_char_p]
         get_pointer.restype = C.c_void_p
         capsule = ext.native_dispatch_api()
-        api = DispatchPrefix.from_address(get_pointer(capsule, b"kt.native_dispatch_api.v1"))
+        api = DispatchPrefix.from_address(get_pointer(capsule, b"cpu_moe_compute.native_dispatch_api.v1"))
         self.assertEqual(api.version, 1)
         handle = ext.native_cpu_handle(cpu)
         for active, expected in ((0, 0x3f40), (-1, 0)):

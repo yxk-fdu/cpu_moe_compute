@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "cpu-moe-compute"
-version = "0.2.0"
+version = "0.3.0"
 description = "Native CPU expert execution on shared Ascend NZ MXFP4 weights"
 readme = "README.md"
 requires-python = ">=3.8"

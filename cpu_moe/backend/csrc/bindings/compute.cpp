@@ -3,7 +3,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include "compute/moe.hpp"
-#include "dispatch/kt_dispatch_api.h"
+#include "dispatch/cpu_moe_dispatch_api.h"
 
 namespace py = pybind11;
 
@@ -20,7 +20,7 @@ PYBIND11_MODULE(_kernels, m) {
   m.def("lifecycle_enabled", &kt::cpu_trace::lifecycle_enabled);
   m.def("native_cpu_handle", [](CPUInfer& cpu) { return reinterpret_cast<uintptr_t>(&cpu); });
   m.def("native_dispatch_api", []() {
-    static const KtDispatchApi api{
+    static const CpuMoeDispatchApi api{
       1,
       [](uintptr_t cpu, uintptr_t entry, uintptr_t args) {
         reinterpret_cast<CPUInfer*>(cpu)->submit({intptr_t(entry), intptr_t(args)});
@@ -30,7 +30,7 @@ PYBIND11_MODULE(_kernels, m) {
       [](uint64_t task, int layer) { kt::cpu_trace::context = {task, layer}; },
       [](const char* phase) { kt::cpu_trace::mark(phase); }
     };
-    return py::capsule(const_cast<KtDispatchApi*>(&api), "kt.native_dispatch_api.v1");
+    return py::capsule(const_cast<CpuMoeDispatchApi*>(&api), kCpuMoeDispatchCapsule);
   });
 
   m.def("lifecycle_set_context", [](uint64_t id,int layer){kt::cpu_trace::context={id,layer};});

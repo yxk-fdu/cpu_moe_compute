@@ -139,19 +139,6 @@ def test_prefetch_sites_reuse_eager_and_keep_separate_capture_counters(monkeypat
         prefetch.submit(None, torch.tensor([True, True]))
 
 
-def test_0928_compatibility_shares_native_module_and_buffers():
-    from cpu_moe_compute import _kernels
-    from cpu_moe_compute.execution.buffers import ExpertBuffers
-    from cpu_moe_compute.execution.nz_experts import NZMoEWrapper
-    from kt_kernel import kt_kernel_ext
-    from kt_kernel.experts_base import KExpertsCPUBuffer
-    from kt_kernel.utils.nz_mxfp4 import NZMoEWrapper as LegacyWrapper
-
-    assert kt_kernel_ext is _kernels
-    assert KExpertsCPUBuffer is ExpertBuffers
-    assert LegacyWrapper is NZMoEWrapper
-
-
 def test_dispatch_trace_closes_cpu_and_dma_logs(tmp_path):
     import json
 

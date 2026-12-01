@@ -13,8 +13,6 @@
 | 绑核与内存放置 | [placement/](cpu_moe_compute/placement/) 选择 NUMA 节点和服务线程核心 | [worker_pool.cpp](csrc/execution/worker_pool.cpp) 设置计算线程亲和性 |
 | 诊断 | [trace.py](cpu_moe_compute/diagnostics/trace.py) 管理采集和 DMA 日志 | [compute_trace.h](csrc/diagnostics/compute_trace.h) 记录 CPU 计算与生命周期 |
 
-旧版 0928 通过 [compat/kt_kernel/](compat/kt_kernel/) 导入同一份原生模块和缓冲区。启动脚本优先读取 `CPU_MOE_BUILD`，也接受之前的 `KT_BUILD`。原生派发胶囊继续使用已发布的 v1 ABI。
-
 ## 安装与验证
 
 在目标 Linux 环境准备 C++20 编译器、Python 开发头文件、CMake 3.18 或以上、pkg-config、hwloc 和 libnuma 的开发包。运行时需要对应的共享库。x86-64 计算内核需要 AVX-512F/BW/VL 和 BF16，AArch64 内核使用 FP16、dot product 和 BF16。使用与部署机器兼容的架构、指令集、Python ABI 和系统库构建 wheel。
@@ -23,7 +21,7 @@
 
 ```bash
 python -m pip wheel --no-deps ./cpu_moe/backend -w dist
-python -m pip install --no-index --find-links=dist cpu-moe-compute
+python -m pip install --upgrade --no-index --find-links=dist cpu-moe-compute==0.3.0
 python cpu_moe/backend/tests/test_nz.py
 ```
 
@@ -37,7 +35,7 @@ python cpu_moe/backend/tests/test_nz.py
 python -m pip install scikit-build-core pybind11
 python -m pip wheel --no-build-isolation --no-deps ./cpu_moe/backend -w dist-ascend \
   -Ccmake.define.CPU_MOE_BUILD_ASCEND=ON -Ccmake.define.CPU_MOE_SOC_VERSION="$SOC_VERSION"
-python -m pip install --no-deps --force-reinstall dist-ascend/cpu_moe_compute-*.whl
+python -m pip install --no-deps --force-reinstall dist-ascend/cpu_moe_compute-0.3.0-*.whl
 ```
 
 这个 wheel 包含 CPU 数值内核、原生派发、流同步扩展和映射内存合并算子。V2 通过 `cpu_moe_compute.runtime.CpuMoeRuntime` 注册专家层。实际计算始终消费框架 router 返回的 ID 和权重。
@@ -56,6 +54,6 @@ python -m pip install --no-deps --force-reinstall dist-ascend/cpu_moe_compute-*.
 | --- | --- | --- |
 | 注册权重 | `cpu_moe_compute.execution.nz_experts.NZWeights`、`NZMoEWrapper` | 框架提供最终 NZ 布局的 gate/up、down 权重和 scale。包装对象持有底层 CPU 张量，与 NPU 搬运共享这些字节。 |
 | 准备任务 | `_kernels.moe.NZMOE.forward_task` | 为指定的路由、输入和输出缓冲区返回原生任务。调用方在计算完成前须保持任务所属对象及缓冲区有效。 |
-| 运行与同步 | `_kernels.native_dispatch_api()`、`native_cpu_handle()` | 后端的 C++ 派发器从名为 `kt.native_dispatch_api.v1` 的 PyCapsule 取出函数表，核对版本并调用 `submit` 和 `sync`。线程池在本进程中执行任务。 |
+| 运行与同步 | `_kernels.native_dispatch_api()`、`native_cpu_handle()` | 后端的 C++ 派发器从名为 `cpu_moe_compute.native_dispatch_api.v1` 的 PyCapsule 取出函数表，核对版本并调用 `submit` 和 `sync`。线程池在本进程中执行任务。 |
 
-函数表定义随包安装到 `cpu_moe_compute/include/kt_dispatch_api.h`。框架的 router 提供专家 ID 和权重，后端负责 CPU/NPU 分工、DMA、CPU 专家计算和结果同步。可从[派发与数值测试](tests/test_nz.py)看到一次完整的注册、提交和复用流程。
+函数表定义随包安装到 `cpu_moe_compute/include/cpu_moe_dispatch_api.h`。框架的 router 提供专家 ID 和权重，后端负责 CPU/NPU 分工、DMA、CPU 专家计算和结果同步。可从[派发与数值测试](tests/test_nz.py)看到一次完整的注册、提交和复用流程。
