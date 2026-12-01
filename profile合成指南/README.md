@@ -26,7 +26,7 @@
 
 ## 合成日志必须满足的最低配置
 
-要得到本仓库合成器可接受的结果，**CPU 计算 JSONL、同次 NPU profiler trace、同 worker PID 的校时锚点三者缺一不可**。只设置 `CPU_MOE_PHASE_TRACE=1` 不够；`CPU_MOE_CLOCK_CALIBRATION=1` 也不能代替新校时锚点。
+要计算 CPU/NPU 重叠率，需要同次 CPU 计算 JSONL、NPU profiler trace 和同 worker PID 的校时锚点。旧采集缺少锚点时，合成器只能按 CPU 实时时钟预览。
 
 ### 先接入校时补丁
 
@@ -56,10 +56,9 @@ export VLLM_SERVER_DEV_MODE=1
 
 # 最小合成不需要内部耗时诊断。
 unset KT_MOE_LIFECYCLE_TRACE KT_MOE_LIFECYCLE_WORKERS KT_MOE_PHASE_TIMING
-unset KT_MOE_TASK_TRACE KT_MOE_PAGE_TRACE KT_MOE_POLL_TRACE
+unset KT_MOE_POLL_TRACE
 unset VLLM_ASCEND_CPU_MOE_TRACE VLLM_ASCEND_PROFILE_DIAG_LOG
 # 旧校准记录不是本合成器输入，可关闭。
-unset CPU_MOE_CLOCK_CALIBRATION
 ```
 
 同时，启动脚本传给 `--profiler-config` 的 JSON 建议先改成以下内容；`$PROF_RAW_DIR` 由脚本构造 JSON 时展开：
