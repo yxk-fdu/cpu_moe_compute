@@ -94,6 +94,20 @@ _CPU_GRAPH_STREAMS: dict[int, Any] = {}
 _CPU_GRAPH_STREAMS_LOCK = threading.Lock()
 
 
+def release_graph_buffers() -> None:
+    """Release captured addresses only after the runtime has drained all work."""
+    from cpu_moe_compute.execution.buffers import ExpertBuffers
+
+    _GRAPH_BATCH_SIGNATURES.clear()
+    _GRAPH_PINNED_BATCH_SIZES.clear()
+    ExpertBuffers.capture_bs.clear()
+    ExpertBuffers.capture_buffers.clear()
+    ExpertBuffers.temp_bs = 0
+    ExpertBuffers.temp_buffer = ()
+    with _CPU_GRAPH_STREAMS_LOCK:
+        _CPU_GRAPH_STREAMS.clear()
+
+
 def _shared_cpu_graph_stream(device: torch.device):
     if device.type != "npu":
         raise ValueError("CPU graph communication requires an NPU device")
@@ -182,9 +196,12 @@ class _CpuExpertTask:
         return mapped_combine(routed_out, cpu_output)
 
     def wait(self) -> torch.Tensor:
+        if self._error is not None:
+            raise self._error
         if not self._finished:
             try:
-                self.join_input_stream()
+                # An aborted prepare may not have reached the weight DMA wait.
+                self.wait_for_weights()
                 # A graph device dependency, not a host-side synchronize.
                 # CPU result writes must finish before mapped-host reads.
                 # 不是让当前 Python 线程同步等待计算。
@@ -192,13 +209,11 @@ class _CpuExpertTask:
                 if self.prefetch_ready is not None:
                     self.prefetch_ready.wait(self._stream)
             except BaseException as exc:
+                # A failed stream wait cannot fence the next reuse of this channel.
                 self._error = exc
                 raise
-            finally:
-                self._finished = True
-                self._backend._task_finished(self)
-        if self._error is not None:
-            raise self._error
+            self._finished = True
+            self._backend._task_finished(self)
         if self._result is None:
             raise RuntimeError("CPU MoE graph task completed without an output tensor")
         return self._result
@@ -257,6 +272,14 @@ class CpuExpertBackend:
         """Capacity of CPU MoE's per-layer pinned token buffers."""
         return self.config.max_num_tokens
 
+    def close(self):
+        """Drop channel owners after the native worker has drained."""
+        self._in_flight = None
+        self._graph_tasks.clear()
+        self._eager_submission = None
+        self._host_transfer = None
+        self._wrapper = None
+
     def submit(
         self,
         *,
@@ -268,6 +291,10 @@ class CpuExpertBackend:
         if layer_idx != self.config.layer_idx:
             raise ValueError(f"backend belongs to layer {self.config.layer_idx}, got submit for layer {layer_idx}")
         if self._in_flight is not None:
+            if self._in_flight._error is not None:
+                raise RuntimeError(
+                    "CPU MoE layer cannot reuse its pinned buffers after a failed stream wait"
+                ) from self._in_flight._error
             raise RuntimeError(
                 "CPU MoE backend received overlapping work for one layer; "
                 "wait for the previous task before reusing its pinned buffers"
@@ -276,6 +303,8 @@ class CpuExpertBackend:
             raise ValueError("topk ids and weights must have identical shapes")
         if topk_ids.ndim != 2 or topk_ids.shape[1] != self.config.top_k:
             raise ValueError(f"routing must have shape [T, {self.config.top_k}]; got {tuple(topk_ids.shape)}")
+        if hidden_states.dtype != torch.bfloat16:
+            raise TypeError(f"CPU MoE requires BF16 hidden states; got {hidden_states.dtype}")
         num_tokens = hidden_states.reshape(-1, hidden_states.shape[-1]).shape[0]
         if topk_ids.shape[0] != num_tokens:
             raise ValueError(

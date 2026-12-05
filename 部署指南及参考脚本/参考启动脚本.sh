@@ -64,15 +64,19 @@ import subprocess
 
 run = Path(os.environ["RUN_DIR"])
 pins = {
-    "ASCEND_REPO": "93368e9f5bd7c76914069eb4ae2e790fffd9799d",
-    "VLLM_REPO": "c410543d9ffff03f5f6c4a8c0ae1d3ad082c4a15",
-    "CPU_MOE_REPO": "3cdbbbb3c52e26e2503fa701c41a20aa4b0f5273",
+    "ASCEND_REPO": "97831c71bb24754ec7d130ac748e0e7029049d98",
+    "VLLM_REPO": "65ada0c40e18d1100deee9c3deb351326a309e82",
+    # Pin the wheel sources independently of this launcher's own commit.
+    "CPU_MOE_REPO": "39b924d77905af2e060097bce0773c740fbfb51a",
 }
 for key, expected in pins.items():
     repo = Path(os.environ[key]).resolve()
     head = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
-    if head != expected:
-        raise SystemExit(f"{key}: expected {expected}, found {head}")
+    actual = head
+    if key == "CPU_MOE_REPO":
+        actual = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD:cpu_moe/backend"], text=True).strip()
+    if actual != expected:
+        raise SystemExit(f"{key}: expected {expected}, found {actual} at {head}")
     status = subprocess.check_output(["git", "-C", repo, "status", "--porcelain"], text=True)
     print(f"{key} {head} {repo}")
     (run / f"{key.lower()}-status.txt").write_text(status)
@@ -102,6 +106,9 @@ import vllm_ascend
 from cpu_moe_compute import _kernels
 from cpu_moe_compute._dispatch import NativeHostPlanner
 from vllm_ascend.ascend_config import ExpertOffloadConfig
+
+if metadata.version("cpu-moe-compute") != "0.3.1":
+    raise SystemExit("Expected the Ascend-enabled cpu-moe-compute 0.3.1 wheel")
 
 for module, key in ((vllm, "VLLM_REPO"), (vllm_ascend, "ASCEND_REPO")):
     if not Path(module.__file__).resolve().is_relative_to(Path(os.environ[key]).resolve()):
@@ -162,7 +169,7 @@ fi
 ulimit -l unlimited
 args=(
     vllm serve "$MODEL" --host 0.0.0.0 --port "$PORT" --served-model-name deepseek_v4
-    --tensor-parallel-size 1 --data-parallel-size 1 --pipeline-parallel-size 1
+    --dtype bfloat16 --tensor-parallel-size 1 --data-parallel-size 1 --pipeline-parallel-size 1
     --no-async-scheduling --seed 1024 --max-num-seqs "$BS"
     --max-model-len 267000 --max-num-batched-tokens 32000 --enable-prefix-caching
     --gpu-memory-utilization 0.94 --kv-cache-dtype fp8 --trust-remote-code

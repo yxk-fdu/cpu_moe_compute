@@ -50,7 +50,6 @@ class CpuExpertExecution:
             completion_cpu=affinity.completion_cpu,
         )
         self.backend = CpuExpertBackend(params, native_weights=NZWeights(*self.plan.nz_fields))
-        self.backend._host_transfer = self
         measured = calibrated_layer_costs(runtime.costs, self.backend, plan, self.stream, mapping.device)
         first, extra, copy, fixed = planner_cost_units(config, measured)
         self.native_planner = NativeHostPlanner(
@@ -65,6 +64,7 @@ class CpuExpertExecution:
             fixed,
             extra,
         )
+        self.backend._host_transfer = self
 
     def context(self):
         return GraphTransferContext(self)
@@ -74,13 +74,14 @@ class CpuExpertExecution:
         task = self.backend.submit(
             layer_idx=self.layer_idx, hidden_states=x, topk_ids=torch.where(valid, ids, -1), topk_weights=weights
         )
-        task.wait_for_weights()
-        if self.prefetch is not None:
-            try:
+        try:
+            task.wait_for_weights()
+            if self.prefetch is not None:
                 task.prefetch_ready = self.prefetch.submit(x, valid.any(dim=1))
-            except BaseException:
-                task.wait()
-                raise
-        slots = self.log2phy[ids.long().clamp(0, self.log2phy.numel() - 1)]
-        on_device = valid & (slots >= 0)
-        return slots.clamp_min(0).to(ids.dtype), torch.where(on_device, weights, 0), task
+            slots = self.log2phy[ids.long().clamp(0, self.log2phy.numel() - 1)]
+            on_device = valid & (slots >= 0)
+            return slots.clamp_min(0).to(ids.dtype), torch.where(on_device, weights, 0), task
+        except BaseException:
+            # The caller only owns the task after the return above.
+            task.wait()
+            raise

@@ -6,7 +6,6 @@ import ctypes
 import math
 import mmap
 import threading
-from functools import cache
 from pathlib import Path
 
 import torch
@@ -31,10 +30,12 @@ class _MappedCombineRuntime:
             ctypes.POINTER(ctypes.c_void_p),
         ]
         self.acl.aclrtHostRegister.restype = ctypes.c_int
+        self.acl.aclrtHostUnregister.argtypes = [ctypes.c_void_p]
+        self.acl.aclrtHostUnregister.restype = ctypes.c_int
         self.device_index = device_index
         self.lock = threading.Lock()
         # Captured graphs keep raw addresses. Retain the exact storage owner
-        # and its registration for the process lifetime, shared across layers.
+        # and its registration until the dispatcher has drained.
         self.registrations = {}
         self.graph_results = {}
 
@@ -77,10 +78,34 @@ class _MappedCombineRuntime:
                 entry = self._register_host_storage(storage)
             return entry[0] + host.data_ptr() - key[0]
 
+    def close(self):
+        with self.lock:
+            for key in tuple(self.registrations):
+                ret = self.acl.aclrtHostUnregister(key[0])
+                if ret:
+                    raise RuntimeError(f"CPU result host unregistration failed: ACL {ret}")
+                del self.registrations[key]
+            self.graph_results.clear()
 
-@cache
+
+_runtimes = {}
+_runtime_lock = threading.Lock()
+
+
 def _runtime(device_index: int) -> _MappedCombineRuntime:
-    return _MappedCombineRuntime(device_index)
+    with _runtime_lock:
+        if device_index not in _runtimes:
+            _runtimes[device_index] = _MappedCombineRuntime(device_index)
+        return _runtimes[device_index]
+
+
+def close_mapped_results(device_index: int):
+    with _runtime_lock:
+        runtime = _runtimes.get(device_index)
+        if runtime is not None:
+            with torch.npu.device(device_index):
+                runtime.close()
+            del _runtimes[device_index]
 
 
 def arm_graph_result(device_index: int, shape, slot: int) -> torch.Tensor:

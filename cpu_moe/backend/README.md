@@ -1,6 +1,6 @@
 # CPU MoE 计算后端
 
-`cpu-moe-compute` 在 vLLM Ascend worker 进程内执行 CPU 专家。Python 包名为 `cpu_moe_compute`，CPU 原生扩展为 `cpu_moe_compute._kernels`。当前框架接入支持单卡 DeepSeek V4、W4A8 MXFP4 权重和 clamp 为 10 的 SwiGLU。
+`cpu-moe-compute` 在 vLLM Ascend worker 进程内执行 CPU 专家。Python 包名为 `cpu_moe_compute`，CPU 原生扩展为 `cpu_moe_compute._kernels`。当前框架接入支持单卡 DeepSeek V4、BF16 激活、W4A8 MXFP4 权重和 clamp 为 10 的 SwiGLU。
 
 ## 代码目录
 
@@ -21,7 +21,7 @@
 
 ```bash
 python -m pip wheel --no-deps ./cpu_moe/backend -w dist
-python -m pip install --upgrade --no-index --find-links=dist cpu-moe-compute==0.3.0
+python -m pip install --upgrade --no-index --find-links=dist cpu-moe-compute==0.3.1
 python cpu_moe/backend/tests/test_nz.py
 ```
 
@@ -35,7 +35,7 @@ python cpu_moe/backend/tests/test_nz.py
 python -m pip install scikit-build-core pybind11
 python -m pip wheel --no-build-isolation --no-deps ./cpu_moe/backend -w dist-ascend \
   -Ccmake.define.CPU_MOE_BUILD_ASCEND=ON -Ccmake.define.CPU_MOE_SOC_VERSION="$SOC_VERSION"
-python -m pip install --no-deps --force-reinstall dist-ascend/cpu_moe_compute-0.3.0-*.whl
+python -m pip install --no-deps --force-reinstall dist-ascend/cpu_moe_compute-0.3.1-*.whl
 ```
 
 这个 wheel 包含 CPU 数值内核、原生派发、流同步扩展和映射内存合并算子。V2 通过 `cpu_moe_compute.runtime.CpuMoeRuntime` 注册专家层。实际计算始终消费框架 router 返回的 ID 和权重。

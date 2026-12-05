@@ -4,7 +4,6 @@ from dataclasses import dataclass
 
 import torch
 
-from cpu_moe_compute import _kernels
 from cpu_moe_compute.execution.buffers import ExpertBuffers
 
 
@@ -72,6 +71,8 @@ class NZMoEWrapper:
         numa_nodes=None,
         compute_cpus=(),
     ):
+        from cpu_moe_compute import _kernels
+
         if threadpool_count != 1:
             raise ValueError("NZ requires one NUMA pool")
         self.native_weights = native_weights.validate(num_experts, hidden_size, moe_intermediate_size)
@@ -139,6 +140,8 @@ class NZMoEWrapper:
                 )
             return cls._cpu_infer_instance
 
+        from cpu_moe_compute import _kernels
+
         worker_config = _kernels.WorkerPoolConfig()
         worker_config.subpool_count = threadpool_count
         worker_config.subpool_numa_map = list(subpool_numa_map)
@@ -148,6 +151,11 @@ class NZMoEWrapper:
         cls._cpu_infer_instance = _kernels.CPUInfer(worker_config)
         cls._cpu_infer_config = config
         return cls._cpu_infer_instance
+
+    @classmethod
+    def release_cpu_infer(cls):
+        cls._cpu_infer_instance = None
+        cls._cpu_infer_config = None
 
     @staticmethod
     def set_capture_batch_sizes(sizes):
