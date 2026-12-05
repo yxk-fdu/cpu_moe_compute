@@ -1,132 +1,177 @@
 #!/usr/bin/env bash
-# vLLM 0.30.0, single NPU, CPU MoE; shared NZ expert weights.
-set -euo pipefail
-export WORKSPACE=${WORKSPACE:?Set WORKSPACE to the vLLM workspace}
+# Single-card DeepSeek V4 CPU MoE on Model Runner V2 (vllm-ascend PR #23993).
+# This baseline has no hot-expert table loader. LRC starts with zero scores.
+set -eo pipefail
+
+: "${WORKSPACE:?Set WORKSPACE to the directory containing the source checkouts}"
+: "${LOG_ROOT:?Set LOG_ROOT to the run log directory}"
+CARD=${CARD:-${NPU:-}}
+MODEL=${MODEL:-${MODEL_PATH:-}}
+: "${CARD:?Set CARD to the verified container-visible NPU ID}"
+: "${MODEL:?Set MODEL to the DeepSeek V4 checkpoint directory}"
+
+PORT=${PORT:-8144}
+BS=${BS:-1}
+CPU_THREADS=${CPU_THREADS:-32}
+CPU_MOE_DIAGNOSTICS=${CPU_MOE_DIAGNOSTICS:-0}
+CPU_MOE_CHECK_ONLY=${CPU_MOE_CHECK_ONLY:-0}
+
+case "$BS" in 1|4) ;; *) echo 'BS must be 1 or 4' >&2; exit 2 ;; esac
+[[ "$CARD" =~ ^[0-9]+$ ]] || { echo 'CARD must identify one NPU' >&2; exit 2; }
+[[ "$PORT" =~ ^[1-9][0-9]{0,4}$ ]] && (( PORT <= 65535 )) || {
+    echo 'PORT must be between 1 and 65535' >&2; exit 2;
+}
+[[ "$CPU_THREADS" == auto || "$CPU_THREADS" =~ ^[1-9][0-9]*$ ]] || {
+    echo 'CPU_THREADS must be a positive integer or auto' >&2; exit 2;
+}
+for flag in "$CPU_MOE_DIAGNOSTICS" "$CPU_MOE_CHECK_ONLY"; do
+    [[ "$flag" == 0 || "$flag" == 1 ]] || { echo 'CPU MoE flags must be 0 or 1' >&2; exit 2; }
+done
+
 export ASCEND_REPO=${ASCEND_REPO:-$WORKSPACE/vllm-ascend}
-export MODEL_PATH=${MODEL_PATH:?Set MODEL_PATH to the existing model directory}
-export NPU=${NPU:-4} PORT=${PORT:-8144} BS=${BS:-1}
-export DSPARK=${DSPARK:-7} PREFETCH=${PREFETCH:-0}
-export NUMA_NODE=${NUMA_NODE:-}
-export HOST_WEIGHT_NUMA_NODE=${HOST_WEIGHT_NUMA_NODE:-}
-export CPU_THREADS=${CPU_THREADS:-}
-export DMA_CPU=${DMA_CPU:-}
-export LOG_ROOT=${LOG_ROOT:?Set LOG_ROOT to the test log directory}
-export RUN_DIR="$LOG_ROOT/$(date +%Y%m%d-%H%M%S)_bs${BS}_d${DSPARK}_pre${PREFETCH}"
-mkdir -p "$RUN_DIR"
-if ! python -c 'import acl' >/dev/null 2>&1; then
-    set +u
+export VLLM_REPO=${VLLM_REPO:-$WORKSPACE/vllm}
+export CPU_MOE_REPO=${CPU_MOE_REPO:-$WORKSPACE/cpu_moe_compute}
+export MODEL CARD PORT BS CPU_THREADS CPU_MOE_DIAGNOSTICS
+
+if ! python3 -c 'import acl' >/dev/null 2>&1; then
     source /usr/local/Ascend/ascend-toolkit/set_env.sh
-    set -u
 fi
-export ASCEND_RT_VISIBLE_DEVICES="$NPU"
-export PYTHONPATH="${CPU_MOE_BUILD:+$CPU_MOE_BUILD:}$ASCEND_REPO/csrc/lrc_policy:$ASCEND_REPO:${PYTHONPATH:-}"
-export ASCEND_CUSTOM_OPP_PATH="$ASCEND_REPO/vllm_ascend/_cann_ops_custom/vendors/custom_transformer:${ASCEND_CUSTOM_OPP_PATH:-}"
-export LD_LIBRARY_PATH="$ASCEND_REPO/vllm_ascend/_cann_ops_custom/vendors/custom_transformer/op_api/lib:${LD_LIBRARY_PATH:-}"
-export CPU_MOE_CLOCK_ANCHORS=1
-export VLLM_LOGGING_LEVEL=INFO PYTHONUNBUFFERED=1 PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
-export VLLM_USE_V1=1 VLLM_USE_V2_MODEL_RUNNER=0 VLLM_SERVER_DEV_MODE=1
+
+export ASCEND_RT_VISIBLE_DEVICES="$CARD"
+export VLLM_USE_V2_MODEL_RUNNER=1
+export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
+export PYTHONUNBUFFERED=1 VLLM_LOGGING_LEVEL=INFO
 export ASCEND_CONNECT_TIMEOUT=10000 ASCEND_TRANSFER_TIMEOUT=10000
-export VLLM_ENGINE_READY_TIMEOUT_S=10000 VLLM_RPC_TIMEOUT=3600000 VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=30000
-unset KT_MOE_RT_PRIORITY KT_MOE_LIFECYCLE_TRACE KT_MOE_LIFECYCLE_WORKERS
-unset VLLM_ASCEND_PROFILE_DIAG_LOG
-if [[ ${CPU_MOE_PROFILE:-1} == 1 ]]; then
-    export KT_MOE_CPU_TRACE="$RUN_DIR/cpu_compute_%p.jsonl"
-else
-    unset KT_MOE_CPU_TRACE
-fi
-python - <<'PYCODE'
+export VLLM_ENGINE_READY_TIMEOUT_S=10000 VLLM_RPC_TIMEOUT=3600000
+export VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=30000
+
+mkdir -p "$LOG_ROOT"
+RUN_DIR=$(mktemp -d "$(realpath "$LOG_ROOT")/v2-bs${BS}-$(date +%Y%m%d-%H%M%S).XXXXXX")
+export RUN_DIR
+exec > >(tee -a "$RUN_DIR/server.log") 2>&1
+
+GRAPH='{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,3,4,8,16,24,32,48]}'
+DRAFT='{"method":"dspark","num_speculative_tokens":7,"enforce_eager":true,"enable_adaptive_verification":false}'
+export GRAPH DRAFT
+
+python3 - <<'PY'
 import importlib.metadata as metadata
+import json
 import os
 from pathlib import Path
-from packaging.version import Version
-version=metadata.version('vllm')
-if Version(version).base_version != '0.30.0':
-    raise SystemExit(f'This experiment is pinned to vLLM 0.30.0; installed: {version}')
-for name in ('BS','CPU_THREADS'):
-    if os.environ[name] and int(os.environ[name]) < 1: raise SystemExit(f'{name} must be positive')
-if os.environ['PREFETCH'] not in ('0','1'): raise SystemExit('PREFETCH must be 0 or 1')
-if os.environ['DSPARK'] not in ('0','7'): raise SystemExit('This launcher supports measured DSPARK=0 or 7')
-if int(os.environ['BS'])*(int(os.environ['DSPARK'])+1)>48:
-    raise SystemExit('Requested batch exceeds the configured CPU MoE token capacity 48')
-from cpu_moe_compute import _kernels as kernels
-if not hasattr(kernels.moe, 'NZMOE'):
-    raise SystemExit('CPU MoE backend lacks NZMOE; rebuild the shared NZ package')
-for name in ('native_dispatch_api','native_cpu_handle','available_worker_pool_cpus'):
-    if not hasattr(kernels,name): raise SystemExit(f'CPU MoE backend lacks {name}; rebuild the matching native interface')
-if os.environ.get('CPU_MOE_PROFILE', '1') == '1':
-    for name in ('set_lifecycle_enabled','lifecycle_enabled'):
-        if not hasattr(kernels,name): raise SystemExit(f'CPU MoE backend lacks profiling export {name}; select the matching profile package')
-import vllm_ascend
-if Path(vllm_ascend.__file__).resolve().parent != Path(os.environ['ASCEND_REPO']).resolve()/'vllm_ascend':
-    raise SystemExit(f'Loaded unexpected Ascend source: {vllm_ascend.__file__}')
-for relative in ('vllm_ascend/vllm_ascend_C',):
-    if not list(Path(os.environ['ASCEND_REPO']).glob(relative+'*.so')):
-        raise SystemExit('Ascend native extension missing; install/build the matching Ascend checkout first')
-combine = Path(os.environ['ASCEND_REPO'])/'vllm_ascend/expert_offload/cpu_backend/lib/libcpu_moe_mapped_combine_dispatch.so'
-if not combine.is_file():
-    raise SystemExit('Missing mapped combine library; run csrc/cpu_moe_mapped_combine/build.sh first')
-import _vllm_ascend_lrc
-from vllm_ascend.expert_offload.native_prefetch import _load_native_wait
-_load_native_wait()  # Eager submission also uses native value events.
-print(f'[experiment] vLLM={version}, NPU={os.environ["NPU"]}, BS={os.environ["BS"]}, DSpark={os.environ["DSPARK"]}, prefetch={os.environ["PREFETCH"]}')
-PYCODE
-ADDITIONAL_CONFIG=$(python - <<'PYCODE'
-import json,os
-def number(key):
-    value = os.environ[key]
-    return int(value) if value else None
+import platform
+import subprocess
 
-numa_node = number('NUMA_NODE')
-cpu=dict(enabled=True,native_dispatch_dma_cpu=number('DMA_CPU'),
-         host_weight_numa_node=number('HOST_WEIGHT_NUMA_NODE'),
-         balance_max_transfers=32,
-         balance_npu_fixed_us=200.0,
-         max_num_tokens=48,
-         cpuinfer_threads=number('CPU_THREADS'),threadpool_count=1,numa_nodes=[numa_node] if numa_node is not None else None)
-offload=dict(expert_offload=True,h2d_backend='torch',prefill_delta_load=True,prefill_split_gmm=True,
-             enable_multi_card=False,num_device_experts=[84],num_device_layers=2,cache_policy_enabled=True,
-             expert_prefetch_enabled=os.environ['PREFETCH']=='1',expert_prefetch_num=1,hot_expert_preload=True,
-             hot_experts_file=os.environ['ASCEND_REPO']+'/vllm_ascend/expert_offload/expert_rank_gsm8k.json',
-             moe_offload_debug=False,cpu_moe=cpu)
-print(json.dumps(dict(enable_cpu_binding=False,decode_stats_enabled=True,benchmark_route_stats_enabled=False,
-                     decode_stats_path=os.environ['RUN_DIR']+'/decode_stats',expert_offload_config=offload)))
-PYCODE
-)
-COMPILATION_CONFIG='{"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,3,4,8,16,24,32,48]}'
-PROFILER_CONFIG=$(python - <<'PYCODE'
-import json,os
-print(json.dumps(dict(profiler='torch',torch_profiler_dir=os.environ['RUN_DIR'],torch_profiler_with_stack=False,
-                     ignore_frontend=True,delay_iterations=2,max_iterations=200)))
-PYCODE
-)
-export ADDITIONAL_CONFIG COMPILATION_CONFIG PROFILER_CONFIG
-python - <<'PYCODE'
-import json, os
-from pathlib import Path
-run = Path(os.environ['RUN_DIR'])
-(run/'additional_config.json').write_text(os.environ['ADDITIONAL_CONFIG']+'\n')
-(run/'launch-config.json').write_text(json.dumps({
-    'selection': {k: os.environ[k] for k in ('NPU','PORT','BS','DSPARK','PREFETCH','NUMA_NODE','CPU_THREADS','HOST_WEIGHT_NUMA_NODE','DMA_CPU')},
-    'affinity_overrides': {k: os.environ.get(k) for k in ('KT_MOE_POLL_CPU', 'KT_MOE_COMPLETION_CPU')},
-    'compilation': json.loads(os.environ['COMPILATION_CONFIG']),
-    'profiler': json.loads(os.environ['PROFILER_CONFIG'])}, indent=2)+'\n')
-PYCODE
-if [[ ${CPU_MOE_CHECK_ONLY:-0} == 1 ]]; then
-    echo "Environment imports and configuration checked; model not loaded. Config: $RUN_DIR"
+run = Path(os.environ["RUN_DIR"])
+pins = {
+    "ASCEND_REPO": "93368e9f5bd7c76914069eb4ae2e790fffd9799d",
+    "VLLM_REPO": "c410543d9ffff03f5f6c4a8c0ae1d3ad082c4a15",
+    "CPU_MOE_REPO": "3cdbbbb3c52e26e2503fa701c41a20aa4b0f5273",
+}
+for key, expected in pins.items():
+    repo = Path(os.environ[key]).resolve()
+    head = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
+    if head != expected:
+        raise SystemExit(f"{key}: expected {expected}, found {head}")
+    status = subprocess.check_output(["git", "-C", repo, "status", "--porcelain"], text=True)
+    print(f"{key} {head} {repo}")
+    (run / f"{key.lower()}-status.txt").write_text(status)
+
+model = Path(os.environ["MODEL"])
+config = json.loads((model / "config.json").read_text())
+if (
+    config.get("model_type") != "deepseek_v4"
+    or config.get("expert_dtype") != "fp4"
+    or config.get("hidden_act") != "silu"
+    or config.get("swiglu_limit") != 10.0
+    or not config.get("num_nextn_predict_layers")
+):
+    raise SystemExit("Expected DeepSeek V4 with FP4 experts, SwiGLU clamp 10 and DSpark weights")
+weights = json.loads((model / "model.safetensors.index.json").read_text())["weight_map"]
+if not any(key.startswith("mtp.") for key in weights):
+    raise SystemExit("Checkpoint index has no DSpark/MTP weights")
+missing = sorted(name for name in set(weights.values()) if not (model / name).is_file())
+if missing:
+    raise SystemExit(f"Missing checkpoint shards: {missing}")
+
+import acl
+import torch
+import torch_npu
+import vllm
+import vllm_ascend
+from cpu_moe_compute import _kernels
+from cpu_moe_compute._dispatch import NativeHostPlanner
+from vllm_ascend.ascend_config import ExpertOffloadConfig
+
+for module, key in ((vllm, "VLLM_REPO"), (vllm_ascend, "ASCEND_REPO")):
+    if not Path(module.__file__).resolve().is_relative_to(Path(os.environ[key]).resolve()):
+        raise SystemExit(f"Unexpected {module.__name__} import: {module.__file__}")
+for name in ("native_dispatch_api", "native_cpu_handle", "available_worker_pool_cpus"):
+    if not hasattr(_kernels, name):
+        raise SystemExit(f"Missing CPU MoE native interface: {name}")
+if not hasattr(_kernels.moe, "NZMOE"):
+    raise SystemExit("CPU MoE native module lacks NZMOE")
+
+print(f"Architecture: {platform.machine()}")
+for name in ("vllm", "vllm-ascend", "torch", "torch-npu", "cpu-moe-compute"):
+    print(f"{name} version: {metadata.version(name)}")
+for module in (acl, torch, torch_npu, vllm, vllm_ascend, _kernels):
+    print(f"{module.__name__} path: {module.__file__}")
+print(f"Native planner: {NativeHostPlanner.__module__}")
+print(f"CANN home: {os.environ.get('ASCEND_HOME_PATH', 'unset')}")
+for line in Path("/proc/self/status").read_text().splitlines():
+    if line.startswith(("Cpus_allowed_list:", "Mems_allowed_list:")):
+        print(line)
+
+if torch.npu.device_count() != 1:
+    raise SystemExit("Expected exactly one visible NPU after applying CARD")
+device_name = torch.npu.get_device_name(0)
+if "950" not in device_name:
+    raise SystemExit(f"Expected Ascend 950, found {device_name}")
+print(f"Selected NPU {os.environ['CARD']} -> logical npu:0 ({device_name})")
+
+threads = os.environ["CPU_THREADS"]
+cpu = dict(enabled=True, max_num_tokens=48, lrc_enabled=True,
+           prefetch_enabled=True, prefetch_max_transfers=1)
+if threads != "auto":
+    cpu["cpuinfer_threads"] = int(threads)
+if os.environ["CPU_MOE_DIAGNOSTICS"] == "1":
+    cpu.update(diagnostics_enabled=True, diagnostics_dir=str(run / "cpu-diagnostics"))
+
+# CPU and H2D costs are calibrated at startup. Keep the PR defaults for the
+# single threadpool, admission transfer cap and uncalibrated NPU fixed cost.
+offload = dict(enabled=True, num_device_experts=84, cpu_moe=cpu)
+effective = ExpertOffloadConfig(**offload).cpu_moe
+print(f"CPU MoE defaults: pools={effective.threadpool_count}, "
+      f"max_transfers={effective.balance_max_transfers}, fixed_us={effective.balance_npu_fixed_us}")
+print("Hot expert preload: unsupported by this V2 baseline")
+additional = dict(enable_cpu_binding=False, expert_offload_config=offload)
+(run / "additional-config.json").write_text(json.dumps(additional) + "\n")
+(run / "launch-config.json").write_text(json.dumps({
+    "card": os.environ["CARD"], "model": str(model), "port": int(os.environ["PORT"]),
+    "batch_size": int(os.environ["BS"]), "compilation": json.loads(os.environ["GRAPH"]),
+    "speculative": json.loads(os.environ["DRAFT"]), "additional": additional,
+}, indent=2) + "\n")
+PY
+
+if [[ "$CPU_MOE_CHECK_ONLY" == 1 ]]; then
+    echo "Preflight complete; service not started. Run directory: $RUN_DIR"
     exit 0
 fi
-exec > >(tee -a "$RUN_DIR/server.log") 2>&1
-speculative_args=()
-if [[ $DSPARK == 7 ]]; then
-    speculative_args=(--speculative-config '{"method":"dspark","num_speculative_tokens":7}')
-fi
+
 ulimit -l unlimited
-exec vllm serve "$MODEL_PATH" --host 0.0.0.0 --port "$PORT" \
-    --data-parallel-size 1 --tensor-parallel-size 1 --pipeline-parallel-size 1 --enable-expert-parallel \
-    --seed 1024 --served-model-name deepseek_v4 --max-num-seqs "$BS" \
-    --max-model-len 267000 --max-num-batched-tokens 32000 --trust-remote-code \
-    --gpu-memory-utilization 0.90 --tokenizer-mode deepseek_v4 --tool-call-parser deepseek_v4 \
-    --enable-auto-tool-choice --reasoning-parser deepseek_v4 --aggregate-engine-logging \
-    --api-server-count 1 --safetensors-load-strategy prefetch --kv-cache-dtype fp8 \
-    "${speculative_args[@]}" --compilation-config "$COMPILATION_CONFIG" \
-    --profiler-config "$PROFILER_CONFIG" --shutdown-timeout 60 --additional-config "$ADDITIONAL_CONFIG"
+args=(
+    vllm serve "$MODEL" --host 0.0.0.0 --port "$PORT" --served-model-name deepseek_v4
+    --tensor-parallel-size 1 --data-parallel-size 1 --pipeline-parallel-size 1
+    --no-async-scheduling --seed 1024 --max-num-seqs "$BS"
+    --max-model-len 267000 --max-num-batched-tokens 32000 --enable-prefix-caching
+    --gpu-memory-utilization 0.94 --kv-cache-dtype fp8 --trust-remote-code
+    --tokenizer-mode deepseek_v4 --tool-call-parser deepseek_v4 --enable-auto-tool-choice
+    --reasoning-parser deepseek_v4 --aggregate-engine-logging --api-server-count 1
+    --safetensors-load-strategy prefetch --shutdown-timeout 60
+    --compilation-config "$GRAPH" --speculative-config "$DRAFT"
+    --additional-config "$(cat "$RUN_DIR/additional-config.json")"
+)
+printf '%q ' "${args[@]}" > "$RUN_DIR/command.sh"
+printf '\n' >> "$RUN_DIR/command.sh"
+exec "${args[@]}"
