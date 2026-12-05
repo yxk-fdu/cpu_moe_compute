@@ -162,8 +162,14 @@ class NativePollWorker:
         with self._close_lock:
             if self._closed:
                 return
+            from cpu_moe_compute.transfer.mapped_combine import close_mapped_results
+
             torch.npu.synchronize(self.device)
             self.engine.close()
+            # Completion and weight-ready writes can be queued by native threads
+            # during close, even if a failed task never enqueued its consumer wait.
+            torch.npu.synchronize(self.device)
+            close_mapped_results(self.device)
             if self.trace is not None:
                 self.trace.close()
                 self.trace = None
