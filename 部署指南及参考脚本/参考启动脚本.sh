@@ -145,7 +145,10 @@ effective = ExpertOffloadConfig(**offload).cpu_moe
 print(f"CPU MoE defaults: pools={effective.threadpool_count}, "
       f"max_transfers={effective.balance_max_transfers}, fixed_us={effective.balance_npu_fixed_us}")
 print("Hot expert preload: unsupported by this V2 baseline")
+# Required for CPU MoE on Model Runner V2. The framework binds the process
+# after graph capture and can overwrite the native per-thread CPU affinity.
 additional = dict(enable_cpu_binding=False, expert_offload_config=offload)
+print("CPU MoE affinity: enable_cpu_binding=false (required; native backend binds its threads)")
 (run / "additional-config.json").write_text(json.dumps(additional) + "\n")
 (run / "launch-config.json").write_text(json.dumps({
     "card": os.environ["CARD"], "model": str(model), "port": int(os.environ["PORT"]),
