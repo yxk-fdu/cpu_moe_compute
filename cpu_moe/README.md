@@ -1,8 +1,6 @@
 # CPU 计算后端
 
-> **草稿版，未经 Ascend 实卡验证。** 本版用于代码审阅和后续实卡验证。
-
-[backend/](backend/) 是 CPU MoE 计算后端。V2 通过 `cpu_moe_compute.runtime` 注册层，实际路由由框架产生。下面的启动脚本和性能记录对应 [0928 分支](https://github.com/yxk-fdu/vllm-ascend/tree/moe_cpu_compute_v1-on-0928)。
+[backend/](backend/) 是 CPU MoE 计算后端。V2 通过 `cpu_moe_compute.runtime` 注册层，实际路由由框架产生。
 
 | 路径 | 职责 |
 | --- | --- |
@@ -36,4 +34,4 @@ CPUInfer 在注册好的输入和输出缓冲区上执行任务。对有 CPU 路
 
 ## 启动
 
-[普通CPU计算.sh](普通CPU计算.sh) 默认使用单卡 BS1，关闭 DSpark 和下一层专家预取。安装[后端 wheel](backend/README.md) 后可以直接启动。使用独立 CMake 构建时，设置 `CPU_MOE_BUILD` 指向共享 NZ 的 Python 包目录，`ASCEND_REPO` 指向配套源码，`MODEL_PATH` 指向原始 MXFP4 模型目录。安装入口和可调参数见 [脚本设定指南](../部署指南及参考脚本/脚本设定指南.md)。
+安装[后端 wheel](backend/README.md) 后，使用 [V2 参考启动脚本](../部署指南及参考脚本/参考启动脚本.sh)。使用独立 CMake 构建时，设置 `CPU_MOE_BUILD` 指向共享 NZ 的 Python 包目录。启动时用 `MODEL` 指定原始 MXFP4 safetensors checkpoint，完整步骤见 [脚本设定指南](../部署指南及参考脚本/脚本设定指南.md)。

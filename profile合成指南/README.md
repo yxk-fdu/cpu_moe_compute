@@ -5,7 +5,7 @@
 - [参考profile：scale搬运修复版](参考profile/README.md)
 - [如何让agent合成profile：离线指令，整段复制即可](如何让agent合成profile.md)
 
-配套运行代码见 [Ascend CPU分支](https://github.com/yxk-fdu/vllm-ascend/tree/moe_cpu_compute_v1-on-0928)，当前启动与短采集步骤见 [脚本设定指南](../部署指南及参考脚本/脚本设定指南.md#验证与短-profile)。合成、校时和裁剪统一由 `cpu_moe/merge_cpu_compute_trace.py` 完成。
+历史 profile 样例对应 [Ascend 0928 分支](https://github.com/yxk-fdu/vllm-ascend/tree/moe_cpu_compute_v1-on-0928)。当前 V2 的启动和验证见 [脚本设定指南](../部署指南及参考脚本/脚本设定指南.md)。合成、校时和裁剪统一由 `cpu_moe/merge_cpu_compute_trace.py` 完成。
 
 153已验证配置使用原生派发与按需开启的CPU事件。Ascend固定提交已集成校时钩子，**不需要再重复应用下面的历史校时补丁**。后文的补丁接入方法供缺少钩子的旧代码使用。合成工具需与输入事件格式配套；本次原生生命周期事件和DMA阶段日志的专项分析脚本仍在实验任务目录，当前合成器不能据此宣称已覆盖全部原生事件。
 
