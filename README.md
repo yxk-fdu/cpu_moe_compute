@@ -19,6 +19,19 @@ Decode 时，已驻留的专家直接在 NPU 上计算。调度器按预计耗�
 
 在这组测试中，开启 CPU MoE 后，BS=1 的 TPOT 从 26.55 ms 降至 17.35 ms，BS=4 从 117.60 ms 降至 44.47 ms。CPU 直接计算一部分缺失专家，减少了需要通过 H2D 搬运的权重。
 
+## GSM8K 精度
+
+在昇腾 950 上使用 AISBench 跑完 GSM8K 测试集的 1,319 道题，开启 thinking，客户端并发为 4。
+
+| 配置 | 答对题数 | 准确率 |
+| --- | ---: | ---: |
+| 单 NPU（TP1），V2 CPU MoE，DSpark（7 个草稿 token） | 1,234 / 1,319 | 93.56% |
+| 单独运行的 TP4 参考组 | 1,245 / 1,319 | 94.39% |
+
+TP1 使用 DeepSeek V4 Flash W4A8 MXFP4、框架版本 `97831c7` 和 CPU MoE 0.3.0 原生 wheel，开启 LRC，32 个 CPU 计算线程分别绑定到不同物理核。TP1 的 1,319 条请求全部完成。TP4 为独立参考运行，两组准确率相差 0.83 个百分点。
+
+测试出处见 [vLLM-Ascend PR #23993 的 GSM8K 精度结果](https://github.com/vllm-project/vllm-ascend/pull/23993#gsm8k-accuracy-on-ascend-950)。
+
 ## 仓库内容
 
 本仓库分为三个部分：
