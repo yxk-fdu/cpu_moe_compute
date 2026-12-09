@@ -8,37 +8,7 @@
 
 NPU 完成本层路由后，eager 和图回放通过共享地址发布就绪序号。C++ 派发器读取路由结果和专家槽位映射。已驻留专家走 NPU 路径，缺失专家按预计成本分给 CPU 或 H2D 路径。CPU 计算可与 H2D 搬运重叠。NPU 等待所需的 H2D 权重、scale 和槽位映射就绪后，执行本层分给 NPU 的专家。最后，NPU 的 Combine Kernel 从映射的主机内存读取 CPU 的 BF16 输出，与 NPU 侧输出相加。
 
-图中蓝色表示 NPU 执行，绿色表示主机侧调度与搬运，紫色表示 CPU 计算，灰色表示共享的权重源。
-
-```mermaid
-flowchart TB
-    route["NPU 本层路由"]
-    dispatch["C++ 派发器<br/>读取路由与驻留映射"]
-    weights["主机 DRAM<br/>共享只读 NZ 权重与 scale"]
-    dma["H2D 按需搬运<br/>权重、scale 和槽位映射"]
-    cpu["CPU MoE<br/>ARM 或 x86 专家内核"]
-    npu["NPU MoE<br/>已驻留与新加载专家"]
-    combine["NPU Combine Kernel<br/>相加得到本层 MoE 输出"]
-
-    route -->|发布就绪序号| dispatch
-    dispatch -->|已驻留| npu
-    dispatch -->|缺失，分给 NPU| dma
-    dispatch -->|缺失，分给 CPU| cpu
-    weights -.->|DMA 读取| dma
-    weights -.->|CPU 读取| cpu
-    dma -->|搬运就绪| npu
-    npu --> combine
-    cpu -->|映射内存中的 BF16 输出就绪| combine
-
-    classDef device fill:#e6effa,stroke:#456b97,color:#173755;
-    classDef host fill:#e4f4ef,stroke:#378172,color:#133f39;
-    classDef backend fill:#f1eafa,stroke:#8765a3,color:#3c2555;
-    classDef memory fill:#f0f2f5,stroke:#697789,color:#28384a;
-    class route,npu,combine device;
-    class dispatch,dma host;
-    class cpu backend;
-    class weights memory;
-```
+![CPU–NPU 异构 MoE 执行架构](./cpu_npu_heterogeneous_academic.svg)
 
 ## 缺失专家如何分配
 
@@ -54,32 +24,15 @@ flowchart TB
 
 第 L+1 层以正式路由结果为准。预取与按需搬运使用同一专家池，预取就绪的权重可以直接复用，仍缺失的专家继续按本层 CPU/H2D 策略分工。
 
-```mermaid
-flowchart TB
-    predict["第 L 层预测下一层专家"]
-    filter["去重、过滤已驻留专家<br/>检查预取预算与槽位"]
-    prefetch["异步 H2D<br/>写入第 L+1 层专家池"]
-    compute["第 L 层 MoE 计算"]
-    route["第 L+1 层正式路由"]
-    plan["检查预取就绪与驻留映射"]
-    miss["剩余缺失专家<br/>交给 CPU 或按需 H2D"]
-
-    predict --> filter --> prefetch
-    predict --> compute --> route --> plan
-    prefetch -->|更新专家池驻留状态| plan
-    plan -->|权重已就绪| npu["第 L+1 层 NPU 专家计算"]
-    plan -->|仍缺失| miss
-```
+![跨层专家预取与按需加载流程](./moe_pipeline_refined.svg)
 
 ## Decode 实测
 
 参考材料使用单卡昇腾 950PR、鲲鹏 950 7592C（32 个计算核）和 DS-V4-Flash 0731，对比 W4A8、256K 输入 / 1K 输出、DSpark-7 下关闭和开启 CPU MoE 的 TPOT。
 
-| BS | 关闭 CPU MoE | 开启 CPU MoE | TPOT 降幅 |
+| **BS** | **关闭 CPU MoE 的 TPOT（ms）** | **开启 CPU MoE 的 TPOT（ms）** | **TPOT 降幅** |
 | ---: | ---: | ---: | ---: |
-| 1 | 26.55 ms | 17.35 ms | 34.7% |
-| 4 | 547.83 ms | 44.47 ms | 91.9% |
-
-BS=4 的关闭组在 DSpark-7 下因单步 token 数超过阈值触发逐层权重加载，表中差距同时包含加载路径切换的影响。
+| 1 | 26.55 | **17.35** | 34.7% |
+| 4 | 117.60 | **44.47** | 62.2% |
 
 后端接口、安装和各开关的默认值见 [CPU MoE 计算后端](../cpu_moe/backend/README.md)。

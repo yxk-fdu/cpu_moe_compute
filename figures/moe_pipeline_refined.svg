@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="516" viewBox="0 0 1240 516">
+  <defs>
+    <!-- Soft card shadow -->
+    <filter id="card-shadow" x="-8%" y="-12%" width="116%" height="132%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <filter id="pool-shadow" x="-4%" y="-8%" width="108%" height="120%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#0F172A" flood-opacity="0.05"/>
+    </filter>
+
+    <!-- Arrowhead markers -->
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.8 L 8.8 5 L 1 8.2 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.8 L 8.8 5 L 1 8.2 z" fill="#1E825C"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.8 L 8.8 5 L 1 8.2 z" fill="#C46D1B"/>
+    </marker>
+
+    <style>
+      text { font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, -apple-system, sans-serif; }
+      .layer-title { font-size: 17px; font-weight: 700; fill: #0F172A; letter-spacing: 0.3px; }
+      .lane-title { font-size: 15px; font-weight: 700; fill: #0F172A; }
+      .node-title { font-size: 14px; font-weight: 700; fill: #0F172A; }
+      .node-title-en { font-size: 14px; font-weight: 700; fill: #0F172A; font-family: "Segoe UI", "Inter", "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .node-title-green { font-size: 14px; font-weight: 700; fill: #0A462B; }
+      .node-sub-green { font-size: 12px; font-weight: 500; fill: #196142; }
+      .node-title-amber { font-size: 14px; font-weight: 700; fill: #78350F; }
+      .node-sub-amber { font-size: 12px; font-weight: 500; fill: #92400E; }
+      .node-sub-slate { font-size: 12px; font-weight: 500; fill: #475569; }
+      .edge-label-slate { font-size: 12.5px; font-weight: 700; fill: #334155; }
+      .edge-label-green { font-size: 12.5px; font-weight: 700; fill: #146C4B; }
+      .edge-label-amber { font-size: 12.5px; font-weight: 700; fill: #9A4A0A; }
+      .pool-title { font-size: 14.5px; font-weight: 700; fill: #0F172A; }
+      .chip-green { font-size: 13.5px; font-weight: 700; fill: #0A462B; }
+      .chip-amber { font-size: 13.5px; font-weight: 700; fill: #78350F; }
+      .chip-slate { font-size: 13.5px; font-weight: 700; fill: #1E293B; }
+    </style>
+  </defs>
+
+  <!-- White Canvas Background -->
+  <rect x="0" y="0" width="1240" height="516" fill="#FFFFFF"/>
+
+  <!-- Top Layer Headers -->
+  <text x="397" y="38" text-anchor="middle" class="layer-title">第 L 层</text>
+  <line x1="124" y1="53" x2="670" y2="53" stroke="#CBD5E1" stroke-width="1.25" stroke-linecap="round"/>
+
+  <text x="961" y="38" text-anchor="middle" class="layer-title">第 L+1 层</text>
+  <line x1="726" y1="53" x2="1196" y2="53" stroke="#CBD5E1" stroke-width="1.25" stroke-linecap="round"/>
+
+  <!-- Swimlanes -->
+  <!-- 计算流 -->
+  <rect x="24" y="72" width="1192" height="114" rx="14" fill="#F1F6FC" stroke="#E2ECF7" stroke-width="1"/>
+  <text x="72" y="134" text-anchor="middle" class="lane-title">计算流</text>
+
+  <!-- H2D 流 -->
+  <rect x="24" y="212" width="1192" height="106" rx="14" fill="#F2F8F5" stroke="#DFEEE6" stroke-width="1"/>
+  <text x="72" y="270" text-anchor="middle" class="lane-title">H2D 流</text>
+
+  <!-- Layer Divider (Dashed) -->
+  <line x1="698" y1="24" x2="698" y2="334" stroke="#CBD5E1" stroke-width="1.5" stroke-dasharray="5,5" stroke-linecap="round"/>
+
+  <!-- ==================== NODES: 计算流 (y=100, h=58, cy=129) ==================== -->
+  <!-- 1. hidden state -->
+  <g filter="url(#card-shadow)">
+    <rect x="124" y="100" width="116" height="58" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.25"/>
+    <text x="182" y="134" text-anchor="middle" class="node-title-en">hidden state</text>
+  </g>
+
+  <!-- 2. L 层路由选择 -->
+  <g filter="url(#card-shadow)">
+    <rect x="268" y="100" width="118" height="58" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.25"/>
+    <text x="327" y="134" text-anchor="middle" class="node-title">L 层路由选择</text>
+  </g>
+
+  <!-- 3. L+1 层路由选择 (提前预测) -->
+  <g filter="url(#card-shadow)">
+    <rect x="414" y="100" width="134" height="58" rx="10" fill="#E8F7EF" stroke="#6AC095" stroke-width="1.35"/>
+    <text x="481" y="124" text-anchor="middle" class="node-title-green">L+1 层路由选择</text>
+    <text x="481" y="144" text-anchor="middle" class="node-sub-green">提前预测</text>
+  </g>
+
+  <!-- 4. MoE 计算 (L) -->
+  <g filter="url(#card-shadow)">
+    <rect x="576" y="100" width="94" height="58" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.25"/>
+    <text x="623" y="134" text-anchor="middle" class="node-title">MoE 计算</text>
+  </g>
+
+  <!-- 5. 正式路由选择 -->
+  <g filter="url(#card-shadow)">
+    <rect x="726" y="100" width="118" height="58" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.25"/>
+    <text x="785" y="134" text-anchor="middle" class="node-title">正式路由选择</text>
+  </g>
+
+  <!-- 6. 检查专家权重 (预取未就绪则等待) -->
+  <g filter="url(#card-shadow)">
+    <rect x="880" y="100" width="146" height="58" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.25"/>
+    <text x="953" y="124" text-anchor="middle" class="node-title">检查专家权重</text>
+    <text x="953" y="144" text-anchor="middle" class="node-sub-slate">预取未就绪则等待</text>
+  </g>
+
+  <!-- 7. MoE 计算 (L+1) -->
+  <g filter="url(#card-shadow)">
+    <rect x="1102" y="100" width="94" height="58" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.25"/>
+    <text x="1149" y="134" text-anchor="middle" class="node-title">MoE 计算</text>
+  </g>
+
+  <!-- ==================== NODES: H2D 流 (y=236, h=58, cy=265) ==================== -->
+  <!-- 8. 预取 H2D (提前搬运权重) -->
+  <g filter="url(#card-shadow)">
+    <rect x="414" y="236" width="134" height="58" rx="10" fill="#E8F7EF" stroke="#6AC095" stroke-width="1.35"/>
+    <text x="481" y="260" text-anchor="middle" class="node-title-green">预取 H2D</text>
+    <text x="481" y="280" text-anchor="middle" class="node-sub-green">提前搬运权重</text>
+  </g>
+
+  <!-- 9. 按需 H2D (补传缺失权重) -->
+  <g filter="url(#card-shadow)">
+    <rect x="880" y="236" width="146" height="58" rx="10" fill="#FEF2E2" stroke="#E5A25D" stroke-width="1.35"/>
+    <text x="953" y="260" text-anchor="middle" class="node-title-amber">按需 H2D</text>
+    <text x="953" y="280" text-anchor="middle" class="node-sub-amber">补传缺失权重</text>
+  </g>
+
+  <!-- ==================== NPU 专家池 (x=710..1196, w=486, y=366..486, h=120) ==================== -->
+  <g filter="url(#pool-shadow)">
+    <rect x="710" y="366" width="486" height="120" rx="14" fill="#EDF3FA" stroke="#B6C6DC" stroke-width="1.35"/>
+    <text x="739" y="396" text-anchor="start" class="pool-title">NPU 专家池</text>
+
+    <!-- Chip 1: 预取就绪 (x=739..863, w=124, y=418..466, h=48, cy=442) -->
+    <rect x="739" y="418" width="124" height="48" rx="9" fill="#E8F7EF" stroke="#6AC095" stroke-width="1.3"/>
+    <text x="801" y="447" text-anchor="middle" class="chip-green">预取就绪</text>
+
+    <!-- Chip 2: 补传就绪 (x=891..1015, w=124, cx=953 — aligned with 按需 H2D!) -->
+    <rect x="891" y="418" width="124" height="48" rx="9" fill="#FEF2E2" stroke="#E5A25D" stroke-width="1.3"/>
+    <text x="953" y="447" text-anchor="middle" class="chip-amber">补传就绪</text>
+
+    <!-- Chip 3: 已驻留 (x=1043..1167, w=124) -->
+    <rect x="1043" y="418" width="124" height="48" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.25"/>
+    <text x="1105" y="447" text-anchor="middle" class="chip-slate">已驻留</text>
+  </g>
+
+  <!-- ==================== EDGES ==================== -->
+  <!-- Compute stream horizontal arrows -->
+  <line x1="240" y1="129" x2="265" y2="129" stroke="#475569" stroke-width="1.65" marker-end="url(#arrow-slate)"/>
+  <line x1="386" y1="129" x2="411" y2="129" stroke="#475569" stroke-width="1.65" marker-end="url(#arrow-slate)"/>
+  <line x1="548" y1="129" x2="573" y2="129" stroke="#475569" stroke-width="1.65" marker-end="url(#arrow-slate)"/>
+  <line x1="670" y1="129" x2="723" y2="129" stroke="#475569" stroke-width="1.65" marker-end="url(#arrow-slate)"/>
+  <line x1="844" y1="129" x2="877" y2="129" stroke="#475569" stroke-width="1.65" marker-end="url(#arrow-slate)"/>
+
+  <!-- 检查专家权重 -> MoE 计算 (权重就绪) -->
+  <line x1="1026" y1="129" x2="1099" y2="129" stroke="#475569" stroke-width="1.65" marker-end="url(#arrow-slate)"/>
+  <text x="1064" y="117" text-anchor="middle" class="edge-label-slate">权重就绪</text>
+
+  <!-- L+1 层路由选择 -> 预取 H2D (候选专家) -->
+  <line x1="481" y1="158" x2="481" y2="233" stroke="#1E825C" stroke-width="1.7" marker-end="url(#arrow-green)"/>
+  <text x="493" y="201" text-anchor="start" class="edge-label-green">候选专家</text>
+
+  <!-- 检查专家权重 -> 按需 H2D (权重缺失) -->
+  <line x1="953" y1="158" x2="953" y2="233" stroke="#C46D1B" stroke-width="1.7" marker-end="url(#arrow-amber)"/>
+  <text x="965" y="201" text-anchor="start" class="edge-label-amber">权重缺失</text>
+
+  <!-- 预取 H2D -> 预取就绪 (Orthogonal rounded corner path directly into 预取就绪 left edge) -->
+  <path d="M 481 294 L 481 428 Q 481 442 495 442 L 735 442"
+        fill="none" stroke="#1E825C" stroke-width="1.75" stroke-linecap="round" marker-end="url(#arrow-green)"/>
+
+  <!-- 按需 H2D -> 补传就绪 (Straight vertical directly into 补传就绪 top edge) -->
+  <line x1="953" y1="294" x2="953" y2="414" stroke="#C46D1B" stroke-width="1.75" marker-end="url(#arrow-amber)"/>
+
+  <!-- NPU 专家池 -> MoE 计算 (Straight vertical, 读取权重) -->
+  <line x1="1149" y1="366" x2="1149" y2="162" stroke="#475569" stroke-width="1.75" marker-end="url(#arrow-slate)"/>
+  <text x="1136" y="270" text-anchor="end" class="edge-label-slate">读取权重</text>
+</svg>
