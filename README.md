@@ -1,5 +1,26 @@
 # CPU MoE
 
+## CPU–NPU 异构执行
+
+Decode 时，已驻留的专家直接在 NPU 上计算。调度器按预计耗时，把缺失专家分给 CPU 直接计算或通过 H2D 搬到 NPU 计算。CPU 和 H2D 共用主机内存中的 NZ 权重，两路可以并行，最后由 NPU 合并输出。
+
+![CPU–NPU 异构 MoE 执行架构](figures/cpu_npu_heterogeneous_academic.svg)
+
+执行流程和缺失专家分配策略见 [共享 NZ 权重的 CPU–NPU MoE 执行](figures/shared-nz-moe.md)。
+
+## Decode 性能
+
+测试使用单卡昇腾 950PR、鲲鹏 950 7592C（32 个计算核）和 DS-V4-Flash 0731，配置为 W4A8、256K 输入 / 1K 输出、DSpark-7。
+
+| **BS** | **关闭 CPU MoE 的 TPOT（ms）** | **开启 CPU MoE 的 TPOT（ms）** | **TPOT 降幅** |
+| ---: | ---: | ---: | ---: |
+| 1 | 26.55 | **17.35** | 34.7% |
+| 4 | 117.60 | **44.47** | 62.2% |
+
+在这组测试中，开启 CPU MoE 后，BS=1 的 TPOT 从 26.55 ms 降至 17.35 ms，BS=4 从 117.60 ms 降至 44.47 ms。CPU 直接计算一部分缺失专家，减少了需要通过 H2D 搬运的权重。
+
+## 仓库内容
+
 本仓库分为三个部分：
 
 | 目录 | 内容 |
@@ -14,7 +35,7 @@ CPU 后端支持从源码构建 wheel 并安装到 worker 的 Python 环境，�
 
 ## 两个仓库的关系
 
-Model Runner V2 接入见 [vllm-ascend 主线 PR #23993](https://github.com/vllm-project/vllm-ascend/pull/23993)。CPU 关闭时 V2 沿用框架的专家搬运。开启 CPU 后，`cpu_moe/backend` 提供 C++ 派发、专家计算和搬运，并按配置启用 LRC、下一层预测预取与诊断。构建 V2 使用的 Ascend wheel 请参照[后端安装与接口](cpu_moe/backend/README.md)。
+Model Runner V2 接入见 [vllm-ascend 主线 PR #23993](https://github.com/vllm-project/vllm-ascend/pull/23993)。CPU 关闭时 V2 沿用框架的专家搬运。开启 CPU 后，`cpu_moe/backend` 提供 C++ 派发、专家计算和搬运，并按配置启用 LRC 与诊断。构建 V2 使用的 Ascend wheel 请参照[后端安装与接口](cpu_moe/backend/README.md)。
 
 ### 共享 NZ 配对
 
