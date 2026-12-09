@@ -1,0 +1,195 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="620" viewBox="0 0 1280 620">
+  <defs>
+    <style>
+      .font-sans { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", -apple-system, sans-serif; }
+      .title { font-size: 25px; font-weight: 700; fill: #111827; letter-spacing: 0.3px; }
+      .subtitle { font-size: 14.5px; font-weight: 400; fill: #64748B; }
+      .stage-num { font-size: 14px; font-weight: 700; fill: #334155; font-variant-numeric: tabular-nums; }
+      .stage-title { font-size: 14px; font-weight: 600; fill: #334155; letter-spacing: 0.2px; }
+      .node-title { font-size: 17px; font-weight: 700; fill: #1E293B; }
+      .node-sub { font-size: 13px; font-weight: 400; fill: #64748B; }
+      .edge-label { font-size: 12.5px; font-weight: 500; }
+      .group-tag { font-size: 12.5px; font-weight: 600; }
+      .legend-text { font-size: 13px; font-weight: 500; fill: #475569; }
+      .caption { font-size: 13px; font-weight: 400; fill: #64748B; }
+    </style>
+
+    <filter id="softShadow" x="-8%" y="-10%" width="116%" height="126%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2.5" flood-color="#0F172A" flood-opacity="0.045"/>
+    </filter>
+
+    <!-- Academic slim arrowheads -->
+    <marker id="arrow-slate" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7.5" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 4 L 0 7 z" fill="#4A5568"/>
+    </marker>
+    <marker id="arrow-npu" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7.5" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 4 L 0 7 z" fill="#1F7A5C"/>
+    </marker>
+    <marker id="arrow-cpu" viewBox="0 0 10 8" refX="8.5" refY="4" markerWidth="7.5" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 4 L 0 7 z" fill="#2B5F9E"/>
+    </marker>
+  </defs>
+
+  <!-- Pure White Academic Canvas -->
+  <rect x="0" y="0" width="1280" height="620" fill="#FFFFFF"/>
+
+  <!-- Header -->
+  <text x="640" y="42" text-anchor="middle" class="font-sans title">CPU–NPU Heterogeneous MoE Architecture</text>
+  <text x="640" y="67" text-anchor="middle" class="font-sans subtitle">Non-resident experts are dynamically assigned to NPU weight loading or CPU compute</text>
+
+  <!-- Academic Stage Headers (Clean bottom hairline rules) -->
+  <!-- Stage 01 -->
+  <g transform="translate(38, 92)">
+    <text x="0" y="15" class="font-sans stage-num">01</text>
+    <text x="22" y="15" class="font-sans stage-title">Routing and Expert Selection</text>
+    <line x1="0" y1="26" x2="364" y2="26" stroke="#CBD5E1" stroke-width="1.2"/>
+  </g>
+  <!-- Stage 02 -->
+  <g transform="translate(430, 92)">
+    <text x="0" y="15" class="font-sans stage-num">02</text>
+    <text x="22" y="15" class="font-sans stage-title">Dispatch and Heterogeneous Execution</text>
+    <line x1="0" y1="26" x2="526" y2="26" stroke="#CBD5E1" stroke-width="1.2"/>
+  </g>
+  <!-- Stage 03 -->
+  <g transform="translate(984, 92)">
+    <text x="0" y="15" class="font-sans stage-num">03</text>
+    <text x="22" y="15" class="font-sans stage-title">Combine</text>
+    <line x1="0" y1="26" x2="260" y2="26" stroke="#CBD5E1" stroke-width="1.2"/>
+  </g>
+
+  <!-- ==================== EXECUTION PATH CONTAINERS ==================== -->
+
+  <!-- NPU 路径 Container (Dashed outer region) -->
+  <rect x="756" y="140" width="198" height="150" rx="10" fill="#F2F9F6" stroke="#85C2AD" stroke-width="1.25" stroke-dasharray="5 3.5"/>
+  <rect x="770" y="152" width="78" height="23" rx="5" fill="#DDF0E8"/>
+  <text x="809" y="168" text-anchor="middle" class="font-sans group-tag" style="fill:#186048;">NPU Path</text>
+
+  <!-- CPU 路径 Container (Dashed outer region) -->
+  <rect x="756" y="342" width="198" height="142" rx="10" fill="#F2F6FC" stroke="#8EB2D9" stroke-width="1.25" stroke-dasharray="5 3.5"/>
+  <rect x="770" y="354" width="78" height="23" rx="5" fill="#DCE8F7"/>
+  <text x="809" y="370" text-anchor="middle" class="font-sans group-tag" style="fill:#214B7D;">CPU Path</text>
+
+  <!-- ==================== NODES ==================== -->
+
+  <!-- 输入激活 -->
+  <g transform="translate(38, 218)" filter="url(#softShadow)">
+    <rect x="0" y="0" width="160" height="64" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="80" y="28" text-anchor="middle" class="font-sans node-title">Input Activations</text>
+    <text x="80" y="49" text-anchor="middle" class="font-sans node-sub">Hidden States</text>
+  </g>
+
+  <!-- MoE Router -->
+  <g transform="translate(38, 330)" filter="url(#softShadow)">
+    <rect x="0" y="0" width="160" height="66" rx="8" fill="#F2F6FC" stroke="#8EB2D9" stroke-width="1.35"/>
+    <text x="80" y="29" text-anchor="middle" class="font-sans node-title">MoE Router</text>
+    <text x="80" y="50" text-anchor="middle" class="font-sans node-sub">Top-K Expert Selection</text>
+  </g>
+
+  <!-- 常驻专家 -->
+  <g transform="translate(242, 162)" filter="url(#softShadow)">
+    <rect x="0" y="0" width="160" height="64" rx="8" fill="#F0F8F5" stroke="#6DB59C" stroke-width="1.35"/>
+    <text x="80" y="28" text-anchor="middle" class="font-sans node-title" style="fill:#15533E;">Resident Experts</text>
+    <text x="80" y="49" text-anchor="middle" class="font-sans node-sub" style="fill:#2B6E56;">On the NPU</text>
+  </g>
+
+  <!-- 非驻留专家 -->
+  <g transform="translate(242, 402)" filter="url(#softShadow)">
+    <rect x="0" y="0" width="160" height="64" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="80" y="28" text-anchor="middle" class="font-sans node-title">Missing Experts</text>
+    <text x="80" y="49" text-anchor="middle" class="font-sans node-sub">Awaiting Dispatch</text>
+  </g>
+
+  <!-- 专家分派器 -->
+  <g transform="translate(444, 282)" filter="url(#softShadow)">
+    <rect x="0" y="0" width="180" height="74" rx="9" fill="#FDF7EC" stroke="#D9A052" stroke-width="1.5"/>
+    <text x="90" y="32" text-anchor="middle" class="font-sans node-title" style="fill:#8A5212;">Expert Dispatcher</text>
+    <text x="90" y="54" text-anchor="middle" class="font-sans node-sub" style="fill:#946224;">Balance Compute and H2D</text>
+  </g>
+
+  <!-- NPU MoE (Inner solid card) -->
+  <g transform="translate(770, 194)" filter="url(#softShadow)">
+    <rect x="0" y="0" width="170" height="74" rx="8" fill="#FFFFFF" stroke="#4CA688" stroke-width="1.5"/>
+    <text x="85" y="32" text-anchor="middle" class="font-sans node-title" style="fill:#15533E;">NPU MoE</text>
+    <text x="85" y="54" text-anchor="middle" class="font-sans node-sub">Expert Compute</text>
+  </g>
+
+  <!-- CPU MoE (Inner solid card) -->
+  <g transform="translate(770, 392)" filter="url(#softShadow)">
+    <rect x="0" y="0" width="170" height="74" rx="8" fill="#FFFFFF" stroke="#5A8AC2" stroke-width="1.5"/>
+    <text x="85" y="32" text-anchor="middle" class="font-sans node-title" style="fill:#1D4473;">CPU MoE</text>
+    <text x="85" y="54" text-anchor="middle" class="font-sans node-sub">Expert Compute</text>
+  </g>
+
+  <!-- + Merge Node -->
+  <g transform="translate(1094, 326)" filter="url(#softShadow)">
+    <circle cx="0" cy="0" r="20" fill="#F5F1FA" stroke="#7E5CAD" stroke-width="1.7"/>
+    <line x1="-7" y1="0" x2="7" y2="0" stroke="#5E3E8C" stroke-width="2.2" stroke-linecap="round"/>
+    <line x1="0" y1="-7" x2="0" y2="7" stroke="#5E3E8C" stroke-width="2.2" stroke-linecap="round"/>
+    <text x="0" y="41" text-anchor="middle" class="font-sans" style="font-size:12.5px; font-weight:500; fill:#475569;">Elementwise Add</text>
+  </g>
+
+  <!-- MoE 层输出 -->
+  <g transform="translate(1136, 294)" filter="url(#softShadow)">
+    <rect x="0" y="0" width="108" height="64" rx="8" fill="#F5F1FA" stroke="#9F86C4" stroke-width="1.4"/>
+    <text x="54" y="28" text-anchor="middle" class="font-sans node-title" style="font-size:16px; fill:#52347D;">MoE Layer</text>
+    <text x="54" y="49" text-anchor="middle" class="font-sans node-sub" style="fill:#6B5094;">Output</text>
+  </g>
+
+  <!-- ==================== CONNECTORS ==================== -->
+
+  <!-- 输入激活 -> MoE Router -->
+  <path d="M 118 282 L 118 328" fill="none" stroke="#4A5568" stroke-width="1.75" marker-end="url(#arrow-slate)"/>
+
+  <!-- MoE Router -> 常驻专家 / 非驻留专家 -->
+  <path d="M 198 363 L 220 363" fill="none" stroke="#4A5568" stroke-width="1.75"/>
+  <path d="M 220 363 L 220 200 Q 220 194 226 194 L 240 194" fill="none" stroke="#1F7A5C" stroke-width="1.75" marker-end="url(#arrow-npu)"/>
+  <path d="M 220 363 L 220 428 Q 220 434 226 434 L 240 434" fill="none" stroke="#4A5568" stroke-width="1.75" marker-end="url(#arrow-slate)"/>
+
+  <!-- 常驻专家 -> NPU MoE -->
+  <path d="M 402 194 L 646 194 Q 652 194 652 200 L 652 212 Q 652 218 658 218 L 768 218" fill="none" stroke="#1F7A5C" stroke-width="1.75" marker-end="url(#arrow-npu)"/>
+  <text x="528" y="184" text-anchor="middle" class="font-sans edge-label" style="fill:#186048;">Resident Experts</text>
+
+  <!-- 非驻留专家 -> 专家分派器 -->
+  <path d="M 402 434 L 418 434 Q 424 434 424 428 L 424 325 Q 424 319 430 319 L 442 319" fill="none" stroke="#4A5568" stroke-width="1.75" marker-end="url(#arrow-slate)"/>
+
+  <!-- 专家分派器 -> NPU MoE (H2D 权重加载, cleanly placed outside dashed box) -->
+  <path d="M 624 304 L 646 304 Q 652 304 652 298 L 652 254 Q 652 248 658 248 L 768 248" fill="none" stroke="#1F7A5C" stroke-width="1.75" marker-end="url(#arrow-npu)"/>
+  <text x="704" y="238" text-anchor="middle" class="font-sans edge-label" style="fill:#186048;">H2D Load</text>
+
+  <!-- 专家分派器 -> CPU MoE -->
+  <path d="M 624 334 L 646 334 Q 652 334 652 340 L 652 423 Q 652 429 658 429 L 768 429" fill="none" stroke="#2B5F9E" stroke-width="1.75" marker-end="url(#arrow-cpu)"/>
+
+  <!-- NPU MoE -> + -->
+  <path d="M 940 231 L 1032 231 Q 1038 231 1041 237 L 1061 314 Q 1064 320 1070 320 L 1072 320" fill="none" stroke="#1F7A5C" stroke-width="1.75" marker-end="url(#arrow-npu)"/>
+  <text x="1000" y="220" text-anchor="middle" class="font-sans edge-label" style="fill:#186048;">NPU Output</text>
+
+  <!-- CPU MoE -> + -->
+  <path d="M 940 429 L 1032 429 Q 1038 429 1041 423 L 1061 338 Q 1064 332 1070 332 L 1072 332" fill="none" stroke="#2B5F9E" stroke-width="1.75" marker-end="url(#arrow-cpu)"/>
+  <text x="1000" y="450" text-anchor="middle" class="font-sans edge-label" style="fill:#214B7D;">CPU Output</text>
+
+  <!-- + -> MoE 层输出 -->
+  <path d="M 1114 326 L 1134 326" fill="none" stroke="#4A5568" stroke-width="1.75" marker-end="url(#arrow-slate)"/>
+
+  <!-- ==================== FOOTER LEGEND & CAPTION ==================== -->
+  <line x1="38" y1="518" x2="1244" y2="518" stroke="#E2E8F0" stroke-width="1"/>
+
+  <g transform="translate(38, 538)">
+    <!-- NPU 执行 -->
+    <rect x="0" y="0" width="14" height="14" rx="3" fill="#F0F8F5" stroke="#6DB59C" stroke-width="1.25"/>
+    <text x="22" y="12" class="font-sans legend-text">NPU Execution</text>
+
+    <!-- CPU 执行 -->
+    <rect x="116" y="0" width="14" height="14" rx="3" fill="#F2F6FC" stroke="#7CA3CF" stroke-width="1.25"/>
+    <text x="138" y="12" class="font-sans legend-text">CPU Execution</text>
+
+    <!-- 专家分派 -->
+    <rect x="232" y="0" width="14" height="14" rx="3" fill="#FDF7EC" stroke="#D9A052" stroke-width="1.25"/>
+    <text x="254" y="12" class="font-sans legend-text">Expert Dispatch</text>
+
+    <!-- 结果合并 -->
+    <rect x="348" y="0" width="14" height="14" rx="3" fill="#F5F1FA" stroke="#9F86C4" stroke-width="1.25"/>
+    <text x="370" y="12" class="font-sans legend-text">Combine</text>
+  </g>
+
+  <text x="38" y="586" class="font-sans caption">Resident experts run on the NPU. Missing experts are dispatched to the NPU or CPU.</text>
+</svg>
